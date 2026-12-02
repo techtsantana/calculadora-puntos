@@ -21,6 +21,7 @@
 <nav class="vistas" aria-label="Secciones">
   <a href="#" id="navHoy" aria-current="page">Hoy</a>
   <a href="#historial" id="navHist">Historial</a>
+  <a href="#productos" id="navProd">Productos</a>
 </nav>
 
 <div id="vistaHoy">
@@ -95,6 +96,13 @@
     <div id="graf" class="graf"><div id="tip" class="tip" role="status" hidden></div></div>
     <p id="grafNota" class="nota">— — objetivo diario · barras rojas con ↑ en el calendario: por encima del objetivo</p>
     <dl id="resumen" class="resumen"></dl>
+  </div>
+</section>
+
+<section id="vistaProd" class="vista" aria-labelledby="prodTit" hidden>
+  <div class="card">
+    <h2 id="prodTit" class="sub">Productos de los últimos 3 meses</h2>
+    <ul id="prodList" class="prods"></ul>
   </div>
 </section>
 

@@ -94,6 +94,9 @@ li.empty{display:block;color:var(--mute);text-align:center;padding:14px 0;border
 .resumen{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;margin:12px 0 0;font-size:15px}
 .resumen dt{color:var(--mute)}
 .resumen dd{margin:0;font-weight:700;text-align:right}
+/* Productos */
+.prods li{align-items:flex-start}
+.prods small{display:block;font-size:12px;color:var(--mute)}
 footer{font-size:13px;color:var(--mute);text-align:center;padding:0 8px}
 #scanning{display:none;position:fixed;inset:0;background:#0b1620cc;color:#fff;place-items:center;z-index:9;font-size:17px;text-align:center;padding:24px}
 #scanning.on{display:grid}

@@ -1,8 +1,8 @@
-// Vista «Historial»: calendario, detalle del día, gráfica y resumen. Solo pinta: la lógica está en
+// Vistas «Historial» (calendario, detalle del día, gráfica y resumen) y «Productos». Solo pintan: la lógica está en
 // historico.js y grafica.js. Los textos del usuario entran siempre con textContent (nunca como HTML)
 // y los atributos del SVG son solo números calculados por geometria().
 
-import { itemsDe, totalesDia, resumen, mesesNavegables, mesCalendario, serieMes } from './historico.js';
+import { itemsDe, totalesDia, resumen, mesesNavegables, mesCalendario, serieMes, productos } from './historico.js';
 import { geometria } from './grafica.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -185,6 +185,24 @@ export function montarVistas({ estado, hoy }) {
     if (sinDetalle) dl.after(el('p', 'nota', 'Las medias de kcal y azúcares no cuentan ' + sinDetalle + (sinDetalle === 1 ? ' día' : ' días') + ' con alimentos anteriores a esta versión.'));
   }
 
+  /** Lista de productos (solo consulta: recargar uno es de «Recientes», #4). */
+  function pintarProductos(st) {
+    const lista = productos(st);
+    $('prodTit').textContent = 'Productos de los últimos 3 meses (' + lista.length + ')';
+    const ul = $('prodList');
+    ul.textContent = '';
+    if (!lista.length) { ul.append(el('li', 'empty', 'Aún no hay productos guardados.')); return; }
+    for (const p of lista) {
+      const li = el('li');
+      const d = el('div', '', p.n);
+      const f = fecha(p.ultimoDia);
+      d.append(el('em', '', (p.veces === 1 ? '1 vez' : p.veces + ' veces') + ' · última: ' + f.getDate() + ' ' + MES_CORTO[f.getMonth()]));
+      d.append(el('small', '', (p.modo === '100' ? 'Por 100 g: ' : 'Por ración: ') + lineaNutrientes(p.v)));
+      li.append(d, el('strong', '', Math.round(p.puntosRef) + (p.modo === '100' ? ' pts por 100 g' : ' pts por ración')));
+      ul.append(li);
+    }
+  }
+
   function pintarHistorial() {
     const st = estado(), h = hoy();
     pintarCalendario(st, h);
@@ -209,6 +227,7 @@ export function montarVistas({ estado, hoy }) {
       diaSel = h;
       anio = Number(h.slice(0, 4)); mes = Number(h.slice(5, 7));
       if (!$('vistaHist').hidden) pintarHistorial();
+      if (!$('vistaProd').hidden) pintarProductos(estado());
     },
   };
 }

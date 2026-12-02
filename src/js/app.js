@@ -200,17 +200,18 @@ async function alFoto(e) {
 $('cam').onchange = alFoto;
 $('gal').onchange = alFoto;
 
-/* ---- Secciones (Hoy / Historial) por el hash de la URL ---- */
+/* ---- Secciones (Hoy / Historial / Productos) por el hash de la URL ---- */
 const vistas = montarVistas({ estado: () => st, hoy: hoyLocal });
 
 // El hash solo se compara con la lista cerrada de secciones: nunca se usa como selector ni como HTML.
-function vistaDeHash(h) { return h === '#historial' ? 'hist' : 'hoy'; }
+function vistaDeHash(h) { return h === '#historial' ? 'hist' : h === '#productos' ? 'prod' : 'hoy'; }
 
 function mostrarVista() {
   const v = vistaDeHash(location.hash);
   $('vistaHoy').hidden = v !== 'hoy';
   $('vistaHist').hidden = v !== 'hist';
-  for (const [id, vista] of [['navHoy', 'hoy'], ['navHist', 'hist']]) {
+  $('vistaProd').hidden = v !== 'prod';
+  for (const [id, vista] of [['navHoy', 'hoy'], ['navHist', 'hist'], ['navProd', 'prod']]) {
     if (vista === v) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
   }
   if (v !== 'hoy') vistas.refrescar();

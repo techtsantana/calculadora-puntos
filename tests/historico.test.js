@@ -5,7 +5,7 @@ import {
   CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO, DIAS_HISTORICO,
   sumarDias, crearItem, cargarHistorico, serializar, podar, fusionarV1,
   itemsDe, anadirItem, quitarItem, vaciarDia, ponerMeta, totalesDia,
-  resumen, mesesNavegables, mesCalendario, serieMes,
+  resumen, mesesNavegables, mesCalendario, serieMes, productos,
 } from '../src/js/historico.js';
 
 // Datos sintéticos: nombres genéricos, fechas fijas.
@@ -398,4 +398,55 @@ test('serieMes: un elemento por día del mes', () => {
   assert.equal(s[29].dia, '2026-11-30');
   assert.equal(serieMes(st, 2027, 2, '2027-02-20').length, 28);
   assert.equal(serieMes(st, 2028, 2, '2028-02-20').length, 29);
+});
+
+/* ---- Productos ---- */
+
+const tomado = (n, v, h, cantidad = 50, modo = '100') =>
+  crearItem({ n, d: cantidad + (modo === '100' ? ' g' : ' raciones'), h, valores: v, modo, cantidad });
+const V1 = { kcal: 250, sat: 2, azu: 10, pro: 5 };
+
+test('productos: agrupa y cuenta', () => {
+  let st = st0();
+  st = anadirItem(st, '2026-11-01', tomado('Producto A', V1, '09:00', 50));
+  st = anadirItem(st, '2026-11-03', tomado('  producto a ', V1, '08:00', 80));
+  st = anadirItem(st, '2026-11-03', tomado('PRODUCTO A', V1, '20:30', 120));
+  st = anadirItem(st, '2026-11-02', tomado('Producto A', { ...V1, kcal: 260 }, '10:00'));  // otros valores → otro producto
+  st = anadirItem(st, '2026-11-04', tomado('Producto B', { kcal: 97, sat: 3.6, azu: 3, pro: 6 }, '07:00', 2, 'rac'));
+  st = anadirItem(st, '2026-11-05', migrado(4));                                            // sin base → no entra
+  const ps = productos(st);
+  assert.equal(ps.length, 3);
+  // orden por último uso, descendente
+  assert.deepEqual(ps.map(p => p.ultimoDia), ['2026-11-04', '2026-11-03', '2026-11-02']);
+  const a = ps[1];
+  assert.equal(a.veces, 3);
+  assert.equal(a.n, 'PRODUCTO A');
+  assert.equal(a.modo, '100');
+  assert.deepEqual(a.v, V1);
+  assert.equal(a.ultimoDia, '2026-11-03');
+  assert.equal(a.ultimaHora, '20:30');
+  assert.equal(a.ultimaCantidad, 120);
+  casi(a.puntosRef, puntos(V1, { modo: '100', cantidad: 100 }));
+  assert.equal(a.clave, 'producto a|100|250|2|10|5');
+  const b = ps[0];
+  assert.equal(b.modo, 'rac');
+  assert.equal(b.veces, 1);
+  assert.equal(b.ultimaCantidad, 2);
+  casi(b.puntosRef, puntos({ kcal: 97, sat: 3.6, azu: 3, pro: 6 }, { modo: 'rac', cantidad: 1 }));
+  assert.equal(ps[2].veces, 1);
+  assert.equal(ps.some(p => p.n === 'Producto viejo'), false);
+  // nombres que parecen claves de prototipo no rompen el agrupado
+  const raro = anadirItem(anadirItem(st0(), HOY, tomado('__proto__', V1, '09:00')), HOY, tomado('constructor', V1, '10:00'));
+  assert.deepEqual(productos(raro).map(p => p.n), ['constructor', '__proto__']);
+  assert.equal({}.veces, undefined);
+  assert.deepEqual(productos(st0()), []);
+});
+
+test('productos: se poda con los días', () => {
+  let st = st0();
+  st = anadirItem(st, sumarDias(HOY, -92), tomado('Producto viejo', V1, '09:00'));
+  st = anadirItem(st, sumarDias(HOY, -91), tomado('Producto límite', V1, '09:00'));
+  assert.equal(productos(st).length, 2);
+  const p = productos(podar(st, HOY));
+  assert.deepEqual(p.map(x => x.n), ['Producto límite']);
 });

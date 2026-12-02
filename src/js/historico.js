@@ -330,6 +330,38 @@ export function serieMes(st, anio, mes, hoy) {
     .map(({ dia, num, puntos: p, meta }) => ({ dia, num, puntos: p, meta }));
 }
 
+/* ---- Productos ---- */
+
+/**
+ * Productos de los items con base (b != null), agrupados por clave = nombre normalizado + modo + 4 valores
+ * de referencia. Ordenados por último uso (día+hora) descendente. Se derivan de los días: la poda vale igual.
+ * @typedef {{clave:string, n:string, modo:Modo, v:Valores, puntosRef:number, veces:number,
+ *            ultimoDia:string, ultimaHora:string, ultimaCantidad:number}} Producto
+ * (ultimaCantidad + v + modo dejan preparado el dato para «Recientes» de #4.)
+ */
+export function productos(st) {
+  const grupos = new Map(); // Map, no {}: la clave lleva texto del usuario
+  for (const dia of Object.keys(st.dias).sort()) {
+    for (const it of st.dias[dia].items) {
+      if (!it.b) continue;
+      const { modo, v } = it.b;
+      const clave = it.n.trim().toLocaleLowerCase('es') + '|' + modo + '|' + v.kcal + '|' + v.sat + '|' + v.azu + '|' + v.pro;
+      let p = grupos.get(clave);
+      if (!p) {
+        p = { clave, n: it.n, modo, v: { ...v }, puntosRef: puntos(v, { modo, cantidad: modo === '100' ? 100 : 1 }),
+          veces: 0, ultimoDia: dia, ultimaHora: it.h, ultimaCantidad: it.b.c };
+        grupos.set(clave, p);
+      }
+      p.veces++;
+      if (dia + ' ' + it.h >= p.ultimoDia + ' ' + p.ultimaHora) {
+        p.n = it.n; p.ultimoDia = dia; p.ultimaHora = it.h; p.ultimaCantidad = it.b.c;
+      }
+    }
+  }
+  const cuando = p => p.ultimoDia + ' ' + p.ultimaHora;
+  return [...grupos.values()].sort((a, b) => (cuando(a) < cuando(b) ? 1 : cuando(a) > cuando(b) ? -1 : 0));
+}
+
 /** Totales de una lista. completo=false si algún item no tiene nutrientes (migrado de v1). */
 export function totalesDia(items) {
   const t = { p: totalDia(items), kcal: 0, sat: 0, azu: 0, pro: 0, completo: true };
