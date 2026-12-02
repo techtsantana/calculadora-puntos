@@ -4,6 +4,7 @@ import {
   CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO,
   cargarHistorico, serializar, podar, crearItem, itemsDe, anadirItem, quitarItem, vaciarDia, ponerMeta,
 } from './historico.js';
+import { montarVistas } from './vista-historial.js';
 
 const $ = id => document.getElementById(id);
 const fmt = (n, d = 2) => n.toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -199,13 +200,36 @@ async function alFoto(e) {
 $('cam').onchange = alFoto;
 $('gal').onchange = alFoto;
 
+/* ---- Secciones (Hoy / Historial) por el hash de la URL ---- */
+const vistas = montarVistas({ estado: () => st, hoy: hoyLocal });
+
+// El hash solo se compara con la lista cerrada de secciones: nunca se usa como selector ni como HTML.
+function vistaDeHash(h) { return h === '#historial' ? 'hist' : 'hoy'; }
+
+function mostrarVista() {
+  const v = vistaDeHash(location.hash);
+  $('vistaHoy').hidden = v !== 'hoy';
+  $('vistaHist').hidden = v !== 'hist';
+  for (const [id, vista] of [['navHoy', 'hoy'], ['navHist', 'hist']]) {
+    if (vista === v) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+  }
+  if (v !== 'hoy') vistas.refrescar();
+  return v;
+}
+window.addEventListener('hashchange', () => { mostrarVista(); window.scrollTo(0, 0); });
+
 // Si la app queda abierta pasada la medianoche, empieza un día nuevo al volver.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) pintarDia(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  pintarDia();
+  if (vistaDeHash(location.hash) !== 'hoy') vistas.refrescar();
+});
 
 ponerModo('100');
 guardar(); // deja escritos el histórico ya migrado/podado y el espejo v1 desde el primer arranque
 pintarDia();
 pintarIdiomas();
+mostrarVista();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.Capacitor) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

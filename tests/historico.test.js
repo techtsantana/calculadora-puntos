@@ -5,6 +5,7 @@ import {
   CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO, DIAS_HISTORICO,
   sumarDias, crearItem, cargarHistorico, serializar, podar, fusionarV1,
   itemsDe, anadirItem, quitarItem, vaciarDia, ponerMeta, totalesDia,
+  resumen, mesesNavegables, mesCalendario, serieMes,
 } from '../src/js/historico.js';
 
 // Datos sintéticos: nombres genéricos, fechas fijas.
@@ -306,4 +307,95 @@ test('totalesDia: suma y marca incompletos', () => {
   casi(t2.kcal, 125);
   assert.equal(t2.completo, false);
   assert.deepEqual(totalesDia([]), { p: 0, kcal: 0, sat: 0, azu: 0, pro: 0, completo: true });
+});
+
+/* ---- Historial ---- */
+
+// Item con unos puntos dados y nutrientes conocidos (sintético).
+const conPuntos = (p, kcal = 100, azu = 10) => ({ n: 'Producto', p, d: '1 ración', h: '12:00', kcal, sat: 1, azu, pro: 1,
+  b: { modo: 'rac', c: 1, v: { kcal, sat: 1, azu, pro: 1 } } });
+const migrado = p => ({ ...legacy('Producto viejo', p), kcal: null, sat: null, azu: null, pro: null, b: null });
+
+test('resumen: medias y días dentro', () => {
+  const st = st0({
+    '2026-11-02': { meta: 33, items: [conPuntos(30, 1500, 40)] },
+    '2026-11-03': { meta: 33, items: [conPuntos(20, 1000, 20), conPuntos(13, 900, 30)] },
+    '2026-11-04': { meta: 33, items: [conPuntos(40, 2000, 60)] },
+    '2026-10-31': { meta: 33, items: [conPuntos(99)] },  // fuera del rango pedido
+  });
+  const r = resumen(st, '2026-11-01', '2026-11-30');
+  assert.equal(r.dias, 3);
+  casi(r.mediaPuntos, (30 + 33 + 40) / 3);
+  assert.equal(r.dentro, 2);
+  casi(r.mediaKcal, (1500 + 1900 + 2000) / 3);
+  casi(r.mediaAzu, (40 + 50 + 60) / 3);
+  // un día migrado cuenta para los puntos pero no para las medias de kcal/azúcares
+  const st2 = anadirItem(st, '2026-11-05', migrado(10));
+  const r2 = resumen(st2, '2026-11-01', '2026-11-30');
+  assert.equal(r2.dias, 4);
+  casi(r2.mediaPuntos, (30 + 33 + 40 + 10) / 4);
+  assert.equal(r2.dentro, 3);
+  casi(r2.mediaKcal, (1500 + 1900 + 2000) / 3);
+  // la meta es la de cada día
+  const st3 = anadirItem(st0({}, 50), '2026-11-06', conPuntos(40));
+  assert.equal(resumen(ponerMeta(st3, 33, HOY), '2026-11-01', '2026-11-30').dentro, 1);
+  // sin días
+  assert.deepEqual(resumen(st0(), '2026-11-01', '2026-11-30'), { dias: 0, mediaPuntos: null, dentro: 0, mediaKcal: null, mediaAzu: null });
+  assert.equal(resumen(st0({ '2026-11-07': { meta: 33, items: [migrado(5)] } }), '2026-11-01', '2026-11-30').mediaKcal, null);
+});
+
+test('mesesNavegables: del mes de hace 91 días al de hoy', () => {
+  assert.deepEqual(mesesNavegables(HOY), { min: '2026-08', max: '2026-11' });
+  assert.deepEqual(mesesNavegables('2027-01-31'), { min: '2026-11', max: '2027-01' });
+  assert.deepEqual(mesesNavegables('2026-03-02'), { min: '2025-12', max: '2026-03' });
+});
+
+test('mesCalendario: lunes primero y estados', () => {
+  const st = st0({
+    '2026-11-03': { meta: 33, items: [conPuntos(40)] },
+    '2026-11-04': { meta: 33, items: [conPuntos(33)] },
+    '2026-11-05': { meta: 45, items: [conPuntos(40)] },
+    '2026-08-15': { meta: 33, items: [conPuntos(10)] },  // hace 92 días: fuera de rango
+  }, 35);
+  const nov = mesCalendario(st, 2026, 11, HOY).semanas;
+  assert.equal(nov.length, 6);
+  assert.ok(nov.every(s => s.length === 7));
+  assert.deepEqual(nov[0].slice(0, 6), [null, null, null, null, null, null]);
+  assert.equal(nov[0][6].dia, '2026-11-01');
+  assert.equal(nov[0][6].num, 1);
+  assert.equal(nov[1][0].dia, '2026-11-02'); // lunes
+  const celda = d => nov.flat().find(c => c && c.dia === d);
+  assert.deepEqual(celda('2026-11-03'), { dia: '2026-11-03', num: 3, puntos: 40, meta: 33, estado: 'encima', enRango: true, esHoy: false });
+  assert.equal(celda('2026-11-04').estado, 'dentro');
+  assert.equal(celda('2026-11-05').estado, 'dentro'); // meta de ESE día
+  assert.equal(celda('2026-11-05').meta, 45);
+  assert.deepEqual(celda('2026-11-06'), { dia: '2026-11-06', num: 6, puntos: null, meta: 35, estado: 'sin', enRango: true, esHoy: false });
+  assert.equal(celda(HOY).esHoy, true);
+  assert.equal(celda('2026-11-16').enRango, false); // futuro
+  assert.equal(nov.flat().filter(Boolean).length, 30);
+  assert.deepEqual(nov[5].slice(1), [null, null, null, null, null, null]);
+
+  const feb = mesCalendario(st, 2027, 2, '2027-02-20').semanas;
+  assert.equal(feb.length, 4);
+  assert.ok(feb.flat().every(Boolean));
+  assert.equal(feb[0][0].dia, '2027-02-01');
+  assert.equal(feb[3][6].dia, '2027-02-28');
+
+  const ago = mesCalendario(st, 2026, 8, HOY).semanas.flat().filter(Boolean);
+  const a15 = ago.find(c => c.num === 15), a16 = ago.find(c => c.num === 16);
+  assert.equal(a15.enRango, false);
+  assert.equal(a15.puntos, null);
+  assert.equal(a15.estado, 'sin');
+  assert.equal(a16.enRango, true);
+});
+
+test('serieMes: un elemento por día del mes', () => {
+  const st = st0({ '2026-11-03': { meta: 33, items: [conPuntos(40)] } });
+  const s = serieMes(st, 2026, 11, HOY);
+  assert.equal(s.length, 30);
+  assert.deepEqual(s[2], { dia: '2026-11-03', num: 3, puntos: 40, meta: 33 });
+  assert.deepEqual(s[0], { dia: '2026-11-01', num: 1, puntos: null, meta: 33 });
+  assert.equal(s[29].dia, '2026-11-30');
+  assert.equal(serieMes(st, 2027, 2, '2027-02-20').length, 28);
+  assert.equal(serieMes(st, 2028, 2, '2028-02-20').length, 29);
 });

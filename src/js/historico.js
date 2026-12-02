@@ -268,6 +268,68 @@ export function ponerMeta(st, meta, hoy) {
   return historico(m, dias);
 }
 
+/* ---- Historial: resumen, calendario y serie de la gráfica ---- */
+
+const pad2 = n => String(n).padStart(2, '0');
+
+/**
+ * Resumen entre dos fechas incluidas, sobre los días CON items. Medias de kcal/azúcares solo con días completos.
+ * "dentro" = total del día <= meta de ESE día.
+ */
+export function resumen(st, desde, hasta) {
+  let n = 0, suma = 0, dentro = 0, completos = 0, kcal = 0, azu = 0;
+  for (const k of Object.keys(st.dias)) {
+    if (k < desde || k > hasta || !st.dias[k].items.length) continue;
+    const t = totalesDia(st.dias[k].items);
+    n++; suma += t.p;
+    if (t.p <= st.dias[k].meta) dentro++;
+    if (t.completo) { completos++; kcal += t.kcal; azu += t.azu; }
+  }
+  return {
+    dias: n,
+    mediaPuntos: n ? suma / n : null,
+    dentro,
+    mediaKcal: completos ? kcal / completos : null,
+    mediaAzu: completos ? azu / completos : null,
+  };
+}
+
+/** Rango navegable: { min:'AAAA-MM', max:'AAAA-MM' } del mes de sumarDias(hoy,-91) al de hoy. */
+export function mesesNavegables(hoy) {
+  return { min: primerDia(hoy).slice(0, 7), max: hoy.slice(0, 7) };
+}
+
+/**
+ * Calendario lunes-primero. semanas: filas de 7; null en huecos antes del día 1 / tras el último.
+ * Celda: {dia, num, puntos, meta, estado:'sin'|'dentro'|'encima', enRango, esHoy}. meta: la del día si tiene
+ * registro; si no, st.meta. enRango: dentro de los 92 días y <= hoy.
+ */
+export function mesCalendario(st, anio, mes, hoy) {
+  const huecos = (new Date(anio, mes - 1, 1).getDay() + 6) % 7;
+  const ultimo = new Date(anio, mes, 0).getDate();
+  const desde = primerDia(hoy);
+  const celdas = Array(huecos).fill(null);
+  for (let num = 1; num <= ultimo; num++) {
+    const dia = `${anio}-${pad2(mes)}-${pad2(num)}`;
+    const reg = st.dias[dia];
+    const enRango = dia >= desde && dia <= hoy;
+    const puntosDia = reg && enRango && reg.items.length ? totalDia(reg.items) : null;
+    const meta = reg ? reg.meta : st.meta;
+    const estado = puntosDia === null ? 'sin' : puntosDia > meta ? 'encima' : 'dentro';
+    celdas.push({ dia, num, puntos: puntosDia, meta, estado, enRango, esHoy: dia === hoy });
+  }
+  while (celdas.length % 7) celdas.push(null);
+  const semanas = [];
+  for (let i = 0; i < celdas.length; i += 7) semanas.push(celdas.slice(i, i + 7));
+  return { semanas };
+}
+
+/** Serie de la gráfica: un elemento por día del mes; puntos null si no hay registro o está fuera de rango. */
+export function serieMes(st, anio, mes, hoy) {
+  return mesCalendario(st, anio, mes, hoy).semanas.flat().filter(Boolean)
+    .map(({ dia, num, puntos: p, meta }) => ({ dia, num, puntos: p, meta }));
+}
+
 /** Totales de una lista. completo=false si algún item no tiene nutrientes (migrado de v1). */
 export function totalesDia(items) {
   const t = { p: totalDia(items), kcal: 0, sat: 0, azu: 0, pro: 0, completo: true };
