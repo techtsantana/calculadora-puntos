@@ -1,15 +1,44 @@
-import { puntos, parseNum, tieneValores, totalDia, cargarEstado, hoyLocal } from './calc.js';
+import { puntos, parseNum, tieneValores, totalDia, hoyLocal } from './calc.js';
 import { IDIOMA_BASE, CLAVE_IDIOMAS, IDIOMAS_OCR, normalizarIdiomas, nombreIdioma } from './idiomas.js';
+import {
+  CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO,
+  cargarHistorico, serializar, podar, crearItem, itemsDe, anadirItem, quitarItem, vaciarDia, ponerMeta,
+} from './historico.js';
 
 const $ = id => document.getElementById(id);
-const CLAVE = 'puntos-v1';
 const fmt = (n, d = 2) => n.toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 let modo = '100';
-let st = cargarEstado(leer());
+let diaActual = hoyLocal();
+let st = arrancarHistorico();
 
-function leer() { try { return JSON.parse(localStorage.getItem(CLAVE)); } catch { return null; } }
-function guardar() { try { localStorage.setItem(CLAVE, JSON.stringify(st)); } catch { /* sin almacenamiento */ } }
+function leerCrudo(clave) { try { return localStorage.getItem(clave); } catch { return null; } }
+
+/** Escribe una copia de seguridad solo si esa clave aún no existe (nunca pisa una anterior). */
+function copiarSiFalta(clave, valor) {
+  if (valor === null || leerCrudo(clave) !== null) return;
+  try { localStorage.setItem(clave, valor); } catch { /* sin almacenamiento */ }
+}
+
+function arrancarHistorico() {
+  const { st: s, danado, respaldoV1 } = cargarHistorico(leerCrudo(CLAVE_HISTORICO), leerCrudo(CLAVE_V1), diaActual);
+  copiarSiFalta(CLAVE_DANADO, danado);
+  copiarSiFalta(CLAVE_V1_RESPALDO, respaldoV1);
+  return s;
+}
+
+/** Guarda el histórico y el espejo de hoy en formato v1. false si el dispositivo no lo admite (cuota, sin almacenamiento). */
+function guardar() {
+  const { v2, v1 } = serializar(st, hoyLocal());
+  try {
+    localStorage.setItem(CLAVE_HISTORICO, v2);
+    localStorage.setItem(CLAVE_V1, v1);
+    return true;
+  } catch {
+    aviso('No se ha podido guardar en el dispositivo.', 'err');
+    return false;
+  }
+}
 
 const valores = () => ({ kcal: $('kcal').value, sat: $('sat').value, azu: $('azu').value, pro: $('pro').value });
 const calcular = () => puntos(valores(), { modo, cantidad: $('peso').value });
@@ -34,27 +63,30 @@ function ponerModo(m, { resetCantidad = true } = {}) {
 }
 
 function pintarDia() {
-  if (st.dia !== hoyLocal()) { st = cargarEstado(st); guardar(); }
-  const tot = totalDia(st.items);
+  const hoy = hoyLocal();
+  if (hoy !== diaActual) { diaActual = hoy; st = podar(st, hoy); guardar(); }
+  const items = itemsDe(st, hoy);
+  const meta = st.dias[hoy] ? st.dias[hoy].meta : st.meta;
+  const tot = totalDia(items);
   $('tot').textContent = Math.round(tot);
-  $('meta').textContent = st.meta;
+  $('meta').textContent = meta;
   $('reset').textContent = 'Reiniciar día (' + Math.round(tot) + ' pts)';
-  $('bar').querySelector('i').style.width = Math.min(100, tot / st.meta * 100) + '%';
-  $('bar').classList.toggle('over', tot > st.meta);
+  $('bar').querySelector('i').style.width = Math.min(100, tot / meta * 100) + '%';
+  $('bar').classList.toggle('over', tot > meta);
   const L = $('list');
   L.textContent = '';
-  if (!st.items.length) {
+  if (!items.length) {
     const e = document.createElement('li'); e.className = 'empty';
     e.textContent = 'Aún no has añadido alimentos hoy.'; L.append(e); return;
   }
-  st.items.forEach((it, i) => {
+  items.forEach((it, i) => {
     const li = document.createElement('li');
     const d = document.createElement('div'); d.textContent = it.n;
     const em = document.createElement('em'); em.textContent = it.h + ' · ' + it.d; d.append(em);
     const s = document.createElement('strong'); s.textContent = Math.round(it.p) + ' pts';
     const x = document.createElement('button');
     x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Quitar ' + it.n);
-    x.onclick = () => { st.items.splice(i, 1); guardar(); pintarDia(); };
+    x.onclick = () => { st = quitarItem(st, hoy, i); guardar(); pintarDia(); };
     li.append(d, s, x); L.append(li);
   });
 }
@@ -73,18 +105,22 @@ $('add').onclick = () => {
   if (!tieneValores(valores())) { aviso('Introduce al menos un valor.', 'err'); return; }
   const c = parseNum($('peso').value);
   if (!c) { aviso(modo === '100' ? 'Indica cuántos gramos vas a comer.' : 'Indica cuántas raciones.', 'err'); return; }
-  const p = calcular();
   const d = modo === '100' ? fmt(c, 0) + ' g' : fmt(c, c % 1 ? 1 : 0) + (c === 1 ? ' ración' : ' raciones');
-  st.items.push({ n: $('nombre').value.trim() || 'Alimento', p, d, h: new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) });
-  guardar(); pintarDia();
+  const item = crearItem({
+    n: $('nombre').value, d, h: new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }),
+    valores: valores(), modo, cantidad: $('peso').value,
+  });
+  st = anadirItem(st, hoyLocal(), item);
+  const ok = guardar(); pintarDia();
   limpiar();
-  aviso('Añadido: ' + Math.round(p) + ' pts', 'ok');
+  if (ok) aviso('Añadido: ' + Math.round(item.p) + ' pts', 'ok');
+  else aviso('No se ha podido guardar en el dispositivo.', 'err');
   $('dia').scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 
 $('reset').onclick = () => {
   const b = $('reset');
-  if (b.dataset.c) { st.items = []; guardar(); pintarDia(); delete b.dataset.c; return; }
+  if (b.dataset.c) { st = vaciarDia(st, hoyLocal()); guardar(); pintarDia(); delete b.dataset.c; return; }
   b.dataset.c = 1; b.textContent = '¿Seguro? Pulsa otra vez para borrar';
   setTimeout(() => { delete b.dataset.c; pintarDia(); }, 3000);
 };
@@ -92,7 +128,7 @@ $('reset').onclick = () => {
 $('editGoal').onclick = () => { $('goalBox').classList.toggle('on'); $('goalIn').value = st.meta; $('goalIn').focus(); };
 $('goalOk').onclick = () => {
   const v = Math.round(parseNum($('goalIn').value));
-  if (v > 0) { st.meta = v; guardar(); pintarDia(); }
+  if (v > 0) { st = ponerMeta(st, v, hoyLocal()); guardar(); pintarDia(); }
   $('goalBox').classList.remove('on');
 };
 
@@ -167,6 +203,7 @@ $('gal').onchange = alFoto;
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pintarDia(); });
 
 ponerModo('100');
+guardar(); // deja escritos el histórico ya migrado/podado y el espejo v1 desde el primer arranque
 pintarDia();
 pintarIdiomas();
 

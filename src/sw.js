@@ -9,6 +9,7 @@ const CACHE_OCR = 'ocr-tesseract-5.1.1';
 const APP = [
   './', 'index.html', 'css/styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/calc.js', 'js/label-parser.js', 'js/scanner.js', 'js/idiomas.js', 'js/preprocesado.js',
+  'js/historico.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'
 ];
 // Solo lo que pide tesseract.js 5.1.1 al CDN: su script, su worker, su núcleo WASM y los modelos de idioma.
