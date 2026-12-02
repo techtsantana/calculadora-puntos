@@ -18,6 +18,13 @@
   <p>Escanea la etiqueta o introduce los 4 valores</p>
 </header>
 
+<nav class="vistas" aria-label="Secciones">
+  <a href="#" id="navHoy" aria-current="page">Hoy</a>
+  <a href="#historial" id="navHist">Historial</a>
+  <a href="#productos" id="navProd">Productos</a>
+</nav>
+
+<div id="vistaHoy">
 <section class="card">
   <div class="tabs" role="tablist">
     <button role="tab" id="t100" aria-selected="true" type="button">Datos por 100 g / ml</button>
@@ -70,6 +77,33 @@
   <div class="bar" id="bar"><i></i></div>
   <ul id="list"></ul>
   <button class="btn full" id="reset" type="button">Reiniciar día (0 pts)</button>
+</section>
+</div>
+
+<section id="vistaHist" class="vista" aria-label="Historial" hidden>
+  <div class="card">
+    <div class="calnav">
+      <button id="calPrev" type="button" aria-label="Mes anterior">‹</button>
+      <h2 id="calTit" aria-live="polite"></h2>
+      <button id="calNext" type="button" aria-label="Mes siguiente">›</button>
+    </div>
+    <div id="cal" class="cal"></div>
+    <p id="calNota" class="nota"><span class="flecha">↑</span> por encima del objetivo</p>
+    <div id="detalle" class="detalle" aria-live="polite"></div>
+  </div>
+  <div class="card">
+    <h2 id="grafTit" class="sub">Puntos por día</h2>
+    <div id="graf" class="graf"><div id="tip" class="tip" role="status" hidden></div></div>
+    <p id="grafNota" class="nota">— — objetivo diario · barras rojas con ↑ en el calendario: por encima del objetivo</p>
+    <dl id="resumen" class="resumen"></dl>
+  </div>
+</section>
+
+<section id="vistaProd" class="vista" aria-labelledby="prodTit" hidden>
+  <div class="card">
+    <h2 id="prodTit" class="sub">Productos de los últimos 3 meses</h2>
+    <ul id="prodList" class="prods"></ul>
+  </div>
 </section>
 
 <footer>
