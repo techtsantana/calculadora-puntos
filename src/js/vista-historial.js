@@ -37,8 +37,14 @@ function svg(tag, attrs) {
 export function montarVistas({ estado, hoy }) {
   let anio, mes, diaSel;
 
+  /** Cambia de mes con ‹ ›: selecciona el último día con registro del mes nuevo, o si no hay, el último en
+   *  rango; si ningún día está en rango, no hay detalle. Así el detalle nunca es de otro mes. */
   function irAMes(a, m) {
     anio = a; mes = m;
+    const celdas = mesCalendario(estado(), anio, mes, hoy()).semanas.flat().filter(c => c && c.enRango);
+    const conRegistro = celdas.filter(c => c.puntos !== null);
+    const elegido = conRegistro[conRegistro.length - 1] || celdas[celdas.length - 1];
+    diaSel = elegido ? elegido.dia : null;
     pintarHistorial();
   }
 
@@ -221,11 +227,16 @@ export function montarVistas({ estado, hoy }) {
   });
 
   return {
-    /** Vuelve al mes de hoy con hoy seleccionado y repinta. */
-    refrescar() {
+    /**
+     * Repinta. Con volverAHoy (por defecto, al entrar en la vista) vuelve al mes de hoy con hoy seleccionado;
+     * con volverAHoy=false conserva el mes y el día que se estaban mirando.
+     */
+    refrescar({ volverAHoy = true } = {}) {
       const h = hoy();
-      diaSel = h;
-      anio = Number(h.slice(0, 4)); mes = Number(h.slice(5, 7));
+      if (volverAHoy || !anio) {
+        diaSel = h;
+        anio = Number(h.slice(0, 4)); mes = Number(h.slice(5, 7));
+      }
       if (!$('vistaHist').hidden) pintarHistorial();
       if (!$('vistaProd').hidden) pintarProductos(estado());
     },

@@ -32,8 +32,10 @@ function arrancarHistorico() {
 function guardar() {
   const { v2, v1 } = serializar(st, hoyLocal());
   try {
-    localStorage.setItem(CLAVE_HISTORICO, v2);
+    // Primero el espejo v1 y después v2: si v2 falla por cuota, en la siguiente carga v1 ≠ espejoV1 y
+    // fusionarV1 recupera la lista de hoy desde v1 (el último item no se pierde, aunque entre sin nutrientes).
     localStorage.setItem(CLAVE_V1, v1);
+    localStorage.setItem(CLAVE_HISTORICO, v2);
     return true;
   } catch {
     aviso('No se ha podido guardar en el dispositivo.', 'err');
@@ -112,10 +114,9 @@ $('add').onclick = () => {
     valores: valores(), modo, cantidad: $('peso').value,
   });
   st = anadirItem(st, hoyLocal(), item);
-  const ok = guardar(); pintarDia();
-  limpiar();
-  if (ok) aviso('Añadido: ' + Math.round(item.p) + ' pts', 'ok');
-  else aviso('No se ha podido guardar en el dispositivo.', 'err');
+  limpiar(); // antes de guardar: limpiar() borra el aviso y así no tapa el de error de guardar()
+  if (guardar()) aviso('Añadido: ' + Math.round(item.p) + ' pts', 'ok');
+  pintarDia();
   $('dia').scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 
@@ -222,8 +223,10 @@ window.addEventListener('hashchange', () => { mostrarVista(); window.scrollTo(0,
 // Si la app queda abierta pasada la medianoche, empieza un día nuevo al volver.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
+  const antes = diaActual;
   pintarDia();
-  if (vistaDeHash(location.hash) !== 'hoy') vistas.refrescar();
+  // Solo vuelve al mes de hoy si ha cambiado el día; si no, repinta sin mover el mes que se estaba mirando.
+  if (vistaDeHash(location.hash) !== 'hoy') vistas.refrescar({ volverAHoy: diaActual !== antes });
 });
 
 ponerModo('100');

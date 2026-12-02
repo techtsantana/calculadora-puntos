@@ -205,6 +205,21 @@ test('fusionarV1: la versión vieja añadió y quitó items', () => {
   assert.equal(r.respaldoV1, null);
 });
 
+test('cargarHistorico: v2 anterior y v1 nuevo (fallo de cuota entre las dos escrituras) no pierde el último item', () => {
+  // guardar() escribe primero v1 y después v2: si v2 falla, queda el v2 anterior junto al v1 nuevo.
+  const a = nuevo('Producto A', 250, '08:00'), b = nuevo('Producto B', 300, '09:00');
+  const antes = anadirItem(st0(), HOY, a);
+  const despues = anadirItem(antes, HOY, b);
+  const v2Anterior = serializar(antes, HOY).v2;
+  const v1Nuevo = serializar(despues, HOY).v1;
+  const { st } = cargarHistorico(v2Anterior, v1Nuevo, HOY);
+  const items = itemsDe(st, HOY);
+  assert.deepEqual(items.map(i => i.n), ['Producto A', 'Producto B']);
+  assert.deepEqual(items[0], a);          // conserva sus nutrientes
+  assert.equal(items[1].p, b.p);          // el último entra (sin nutrientes: v1 no los lleva)
+  assert.equal(items[1].kcal, null);
+});
+
 test('fusionarV1: items repetidos se emparejan 1 a 1 y una lista vacía borra el día', () => {
   const a = nuevo('Producto A');
   let st = anadirItem(anadirItem(st0(), HOY, a), HOY, a);
