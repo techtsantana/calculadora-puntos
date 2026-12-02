@@ -4,7 +4,7 @@ const VERSION = 'dev';
 const CACHE = 'puntos-' + VERSION;
 const APP = [
   './', 'index.html', 'css/styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/calc.js', 'js/label-parser.js', 'js/scanner.js',
+  'js/app.js', 'js/calc.js', 'js/label-parser.js', 'js/scanner.js', 'js/idiomas.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'
 ];
 

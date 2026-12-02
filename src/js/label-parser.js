@@ -11,7 +11,7 @@ const raiz = alts => new RegExp(`(?<![${LETRA}])(?:${alts})[${LETRA}]*`, 'i');
 export const CLAVES = {
   sat: raiz('satur|ges[äa]e?ttigt|verzadigd'),
   azu: raiz('az[uú]car|a[cç][uú]car|sugar|sucre|zucker|zucch|suiker'),
-  pro: raiz('prot[eé]in|eiwei|eiwit'),
+  pro: raiz('prot[eé][iíï]n|eiwei|eiwit'),
   energia: raiz('energ|brennwert|valor energ|valeur [eé]nerg|valore energ'),
 };
 

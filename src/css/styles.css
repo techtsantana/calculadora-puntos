@@ -14,6 +14,13 @@ header p{margin:4px 0 0;font-size:15px;opacity:.9}
 .scan{display:flex;gap:10px;align-items:center;width:100%;justify-content:center;border:2px dashed var(--teal);background:var(--scan-bg);color:var(--scan-ink);font:700 16px var(--font);border-radius:12px;padding:14px;cursor:pointer;min-height:56px;margin-bottom:6px}
 .scan svg{width:24px;height:24px;flex:none}
 .link{display:block;margin:0 auto 4px;border:0;background:none;color:var(--mute);font:14px var(--font);text-decoration:underline;min-height:40px;cursor:pointer}
+.langs{margin:0 0 8px;text-align:center}
+.langs summary{display:inline-block;color:var(--mute);font:14px var(--font);text-decoration:underline;cursor:pointer;padding:8px 4px;min-height:40px}
+.langs fieldset{border:0;margin:0;padding:4px 0;text-align:left}
+.langs legend{font-size:14px;font-weight:500;padding:0;margin-bottom:6px}
+.langs label{display:flex;gap:8px;align-items:center;font-weight:400;min-height:40px;margin:0}
+.langs input{width:20px;height:20px;margin:0;accent-color:var(--teal)}
+.langs small{display:block;font-size:13px;color:var(--mute);text-align:left}
 .hint{font-size:13px;color:var(--mute);margin:0 0 14px;text-align:center;min-height:18px}
 .hint.err{color:var(--warn)}.hint.ok{color:var(--teal)}
 label{display:block;font-size:15px;font-weight:500;margin:0 0 6px}
