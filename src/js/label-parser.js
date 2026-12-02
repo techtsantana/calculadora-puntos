@@ -124,3 +124,8 @@ export function combinar(a, b) {
   r.encontrados = Math.max(a.encontrados, ['kcal', 'sat', 'azu', 'pro'].filter(k => r[k] > 0).length);
   return r;
 }
+
+/** true si hace falta una segunda lectura con otro preprocesado: no hay tabla o faltan valores. */
+export function necesitaSegundaPasada(v) {
+  return v === null || v === undefined || v.encontrados < 4;
+}

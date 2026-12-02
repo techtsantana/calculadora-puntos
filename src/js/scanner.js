@@ -1,12 +1,24 @@
 // Escáner de etiquetas con OCR en el propio dispositivo (Tesseract.js).
 // No envía la foto a ningún servidor; solo descarga el motor y cada idioma la primera vez.
-import { parseEtiqueta } from './label-parser.js';
+import { parseEtiqueta, combinar, necesitaSegundaPasada } from './label-parser.js';
 import { IDIOMA_BASE, normalizarIdiomas } from './idiomas.js';
+import {
+  LADO_MAX_A, LADO_MAX_B, factorEscala, aGrises, umbralOtsu, binarizar, binarizarAdaptativo, volcarGris,
+} from './preprocesado.js';
 
+// Si cambia la versión, cambia también CACHE_OCR en sw.js.
 const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-let workerPromesa = null;
-let workerClave = '';
+// Solo texto: sin hOCR, TSV ni bloques, que el parser no usa y cuestan tiempo.
+const SALIDA = { text: true, blocks: false, hocr: false, tsv: false };
+
+let worker = null;         // handle del worker vivo (uno por página)
+let workerIdiomas = '';    // idiomas con los que está inicializado ('spa', 'spa+eng'…)
+let workerPromesa = null;  // último paso pedido (crear y/o reinicializar)
+let workerClave = '';      // idiomas que dejará listos workerPromesa
 let alProgreso = () => {};
+
+const sinRed = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+const comoOffline = (e, mensaje) => (sinRed() ? Object.assign(new Error(mensaje), { code: 'offline', cause: e }) : e);
 
 function cargarScript(src) {
   if (window.Tesseract) return Promise.resolve();
@@ -19,41 +31,70 @@ function cargarScript(src) {
   });
 }
 
-/**
- * Un único worker cacheado para la combinación de idiomas pedida. Si cambia la combinación,
- * se cierra el anterior y se crea otro (más fiable que reinicializarlo si falla a medias sin red).
- * @param {string[]} langs Códigos OCR ya normalizados (lista blanca de idiomas.js).
- */
-async function obtenerWorker(langs) {
-  const clave = langs.join('+');
-  if (workerPromesa && workerClave !== clave) {
-    const anterior = workerPromesa;
-    workerPromesa = null;
-    try { await (await anterior).terminate(); } catch { /* el viejo ya no sirve: se ignora */ }
-  }
-  if (!workerPromesa) {
-    workerClave = clave;
-    const promesa = (async () => {
-      await cargarScript(TESSERACT_URL);
-      try {
-        // tesseract.js 5.1.1 no rechaza createWorker si falla la descarga de un idioma: avisa por
-        // errorHandler y la promesa se queda colgada. Lo convertimos en un rechazo.
-        return await new Promise((ok, ko) => {
-          window.Tesseract.createWorker(langs, 1, { logger: m => alProgreso(m), errorHandler: ko }).then(ok, ko);
-        });
-      } catch (e) {
-        if (navigator.onLine === false) throw Object.assign(new Error('No se pudo descargar el idioma'), { code: 'offline', cause: e });
-        throw e;
-      }
-    })().catch(e => { if (workerPromesa === promesa) workerPromesa = null; throw e; });
-    workerPromesa = promesa;
-  }
-  return workerPromesa;
+/** Crea el worker con el idioma base (mismo coste que antes para quien solo usa español). */
+async function crearWorker() {
+  await cargarScript(TESSERACT_URL);
+  let pendiente = true;
+  try {
+    // tesseract.js 5.1.1 no rechaza createWorker si falla la descarga de un idioma: avisa por
+    // errorHandler y la promesa se queda colgada. Mientras se crea, lo convertimos en un rechazo;
+    // después no hace nada, porque cada job fallido ya rechaza su propia promesa.
+    return await new Promise((ok, ko) => {
+      window.Tesseract.createWorker(IDIOMA_BASE, 1, {
+        logger: m => alProgreso(m),
+        errorHandler: e => { if (pendiente) ko(e); },
+      }).then(ok, ko);
+    });
+  } catch (e) {
+    throw comoOffline(e, 'No se pudo descargar el idioma');
+  } finally { pendiente = false; }
 }
 
-/** Escala la foto y la pasa a escala de grises con más contraste: mejora mucho el OCR. */
-async function preparar(file) {
+/**
+ * Un único worker por página. Si cambia la combinación de idiomas, se reinicializa el mismo worker
+ * (solo descarga los que falten). Si eso falla, se termina —tesseract.js ya lo da por cargado— y el
+ * siguiente intento crea otro.
+ * @param {string[]} langs Códigos OCR ya normalizados (lista blanca de idiomas.js).
+ */
+function obtenerWorker(langs) {
+  const clave = langs.join('+');
+  if (workerPromesa && workerClave === clave) return workerPromesa;
+  const previa = workerPromesa;
+  const promesa = (async () => {
+    if (previa) await previa.catch(() => {}); // de uno en uno sobre el mismo worker
+    if (!worker) { worker = await crearWorker(); workerIdiomas = IDIOMA_BASE; }
+    if (workerIdiomas !== clave) {
+      const w = worker;
+      try {
+        await w.reinitialize(langs, 1);
+        workerIdiomas = clave;
+      } catch (e) {
+        if (worker === w) { worker = null; workerIdiomas = ''; }
+        try { await w.terminate(); } catch { /* ya no sirve: se ignora */ }
+        throw comoOffline(e, 'No se pudo descargar el idioma');
+      }
+    }
+    return worker;
+  })();
+  promesa.catch(() => { if (workerPromesa === promesa) { workerPromesa = null; workerClave = ''; } });
+  workerPromesa = promesa;
+  workerClave = clave;
+  return promesa;
+}
+
+/**
+ * Empieza a cargar el motor y los idiomas sin bloquear (se llama al pulsar «Escanear»). Nunca rechaza.
+ * @param {string[]} idiomas Se filtran con normalizarIdiomas.
+ * @returns {Promise<boolean>} true si el worker quedó listo; false si falló (el siguiente intento reintenta).
+ */
+export function precargar(idiomas = [IDIOMA_BASE]) {
+  return obtenerWorker(normalizarIdiomas(idiomas)).then(() => true, () => false);
+}
+
+/** Decodifica la foto una sola vez. liberar() revoca el object URL. */
+async function cargarImagen(file) {
   const url = URL.createObjectURL(file);
+  const liberar = () => URL.revokeObjectURL(url);
   try {
     const img = await new Promise((ok, ko) => {
       const i = new Image();
@@ -61,35 +102,49 @@ async function preparar(file) {
       i.onerror = () => ko(Object.assign(new Error('Imagen no válida'), { code: 'img' }));
       i.src = url;
     });
-    const max = 2000, r = Math.min(1, max / Math.max(img.width, img.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(img, 0, 0, c.width, c.height);
-    const d = ctx.getImageData(0, 0, c.width, c.height), p = d.data;
-    for (let i = 0; i < p.length; i += 4) {
-      const g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
-      const v = Math.max(0, Math.min(255, (g - 128) * 1.4 + 128));
-      p[i] = p[i + 1] = p[i + 2] = v;
-    }
-    ctx.putImageData(d, 0, 0);
-    return c;
-  } finally { URL.revokeObjectURL(url); }
+    return { img, liberar };
+  } catch (e) { liberar(); throw e; }
 }
 
+/** Escala la foto (lado ≤ ladoMax; las pequeñas se amplían) y la deja en blanco y negro con binarizador. */
+function lienzo(img, ladoMax, binarizador) {
+  const f = factorEscala(img.width, img.height, ladoMax);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.width * f)); c.height = Math.max(1, Math.round(img.height * f));
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  const d = ctx.getImageData(0, 0, c.width, c.height);
+  volcarGris(binarizador(aGrises(d.data), c.width, c.height), d.data);
+  ctx.putImageData(d, 0, 0);
+  return c;
+}
+
+const pasadaA = g => binarizar(g, umbralOtsu(g));
+const pasadaB = (g, w, h) => binarizarAdaptativo(g, w, h);
+
 /**
+ * Lee la etiqueta: pasada A (Otsu, lado ≤ 1600) y, si faltan valores, pasada B (umbral adaptativo,
+ * lado ≤ 2000) combinando las dos lecturas. La foto se prepara mientras termina de cargar el motor.
  * @param {File} file
  * @param {(texto:string)=>void} onEstado
  * @param {string[]} idiomas Códigos OCR (p. ej. ['spa','eng']); se filtran con normalizarIdiomas.
- * @returns {Promise<{valores: ReturnType<typeof parseEtiqueta>, texto: string}>}
+ * @returns {Promise<{valores: ReturnType<typeof parseEtiqueta>, texto: string, pasadas: 1|2}>}
  */
 export async function leerEtiqueta(file, onEstado = () => {}, idiomas = [IDIOMA_BASE]) {
   alProgreso = m => {
     if (m.status === 'recognizing text') onEstado(`Leyendo la etiqueta… ${Math.round(m.progress * 100)} %`);
     else if (/load|initializ/i.test(m.status)) onEstado('Preparando el lector (solo la primera vez)…');
   };
-  const canvas = await preparar(file);
-  const worker = await obtenerWorker(normalizarIdiomas(idiomas));
-  const { data } = await worker.recognize(canvas);
-  return { valores: parseEtiqueta(data.text), texto: data.text };
+  const pWorker = obtenerWorker(normalizarIdiomas(idiomas));
+  pWorker.catch(() => {}); // si falla la foto antes, que no quede un rechazo sin atender
+  const { img, liberar } = await cargarImagen(file);
+  try {
+    const [canvasA, w] = await Promise.all([Promise.resolve().then(() => lienzo(img, LADO_MAX_A, pasadaA)), pWorker]);
+    const textoA = (await w.recognize(canvasA, {}, SALIDA)).data.text;
+    const vA = parseEtiqueta(textoA);
+    if (!necesitaSegundaPasada(vA)) return { valores: vA, texto: textoA, pasadas: 1 };
+    onEstado('Repasando la foto para completar valores…');
+    const textoB = (await w.recognize(lienzo(img, LADO_MAX_B, pasadaB), {}, SALIDA)).data.text;
+    return { valores: combinar(vA, parseEtiqueta(textoB)), texto: `${textoA}\n---\n${textoB}`, pasadas: 2 };
+  } finally { liberar(); }
 }

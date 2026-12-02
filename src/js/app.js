@@ -127,26 +127,32 @@ function pintarIdiomas() {
 }
 
 /* ---- Escáner ---- */
-$('scanBtn').onclick = () => $('cam').click();
-$('galBtn').onclick = () => $('gal').click();
+// El motor OCR empieza a cargarse al pulsar, mientras el usuario hace la foto. Sin esperar ni avisar:
+// si falla, leerEtiqueta lo reintenta y da el error que toque.
+function precargarOCR() { import('./scanner.js').then(m => m.precargar(idiomas)).catch(() => {}); }
+$('scanBtn').onclick = () => { $('cam').click(); precargarOCR(); };
+$('galBtn').onclick = () => { $('gal').click(); precargarOCR(); };
 
 async function alFoto(e) {
   const f = e.target.files && e.target.files[0];
   e.target.value = '';
   if (!f) return;
+  const t0 = performance.now();
+  const seg = () => fmt((performance.now() - t0) / 1000, 1);
   const capa = $('scanning'), txt = $('scanTxt');
   capa.classList.add('on'); txt.textContent = 'Preparando la foto…'; aviso('');
   try {
     const { leerEtiqueta } = await import('./scanner.js');
     const { valores: v } = await leerEtiqueta(f, t => { txt.textContent = t; }, idiomas);
-    if (!v) { aviso('No he encontrado la tabla nutricional. Prueba con más luz y la tabla de frente.', 'err'); return; }
+    if (!v) { aviso(`No he encontrado la tabla nutricional (${seg()} s). Prueba con más luz y la tabla de frente.`, 'err'); return; }
     const put = (id, x) => { $(id).value = String(x > 0 ? x : 0).replace('.', ','); };
     put('kcal', v.kcal); put('sat', v.sat); put('azu', v.azu); put('pro', v.pro);
     if (modo !== '100') ponerModo('100'); else pintarResultado();
     const idi = nombreIdioma(v.idioma) ? ', en ' + nombreIdioma(v.idioma) : '';
+    const s = seg();
     aviso(v.encontrados < 4
-      ? `Leídos ${v.encontrados} de 4 valores (por 100 g${idi}). Completa el resto a mano.`
-      : `Etiqueta leída (por 100 g${idi}). Revisa los valores antes de añadir.`, v.encontrados < 4 ? 'err' : 'ok');
+      ? `Leídos ${v.encontrados} de 4 valores (por 100 g${idi}) en ${s} s. Completa el resto a mano.`
+      : `Etiqueta leída (por 100 g${idi}) en ${s} s. Revisa los valores antes de añadir.`, v.encontrados < 4 ? 'err' : 'ok');
   } catch (err) {
     aviso(err && err.code === 'offline'
       ? 'Necesitas internet la primera vez que usas el escáner o un idioma nuevo.'

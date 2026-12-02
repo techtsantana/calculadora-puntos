@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEtiqueta, combinar, detectarIdioma } from '../src/js/label-parser.js';
+import { parseEtiqueta, combinar, detectarIdioma, necesitaSegundaPasada } from '../src/js/label-parser.js';
 
 test('tabla típica con kJ y kcal en la misma línea y dos columnas', () => {
   const ocr = `INFORMACIÓN NUTRICIONAL   Por 100 g   Por ración (30 g)
@@ -125,6 +125,12 @@ test('combinar rellena los huecos campo a campo', () => {
   assert.deepEqual(combinar(a, b), { kcal: 250, sat: 4.5, azu: 22, pro: 6.2, encontrados: 4, idioma: 'es' });
   assert.equal(combinar(null, b), b);
   assert.equal(combinar(a, null), a);
+});
+
+test('necesitaSegundaPasada', () => {
+  assert.equal(necesitaSegundaPasada(null), true);
+  assert.equal(necesitaSegundaPasada({ kcal: 250, sat: 4.5, azu: 22, pro: 0, encontrados: 3, idioma: 'es' }), true);
+  assert.equal(necesitaSegundaPasada({ kcal: 250, sat: 4.5, azu: 22, pro: 6.2, encontrados: 4, idioma: 'es' }), false);
 });
 
 test('detectarIdioma sin texto → null', () => {
