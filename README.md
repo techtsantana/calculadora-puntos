@@ -13,6 +13,47 @@ Fórmula (orientativa): `(kcal × 0,0305) + (saturadas × 0,275) + (azúcares ×
 
 Las dos funcionan sin conexión. El escáner necesita internet **la primera vez**, para descargar el motor OCR (tamaño no medido) y el idioma español (~2,1 MB), y otra vez la primera que actives un idioma nuevo. Después queda guardado (ver «Cómo lee el escáner»).
 
+## Historial y Productos
+
+Tres vistas, elegidas por el hash de la URL (`#` Hoy, `#historial`, `#productos`) con la barra «Secciones» de arriba.
+
+- **Historial** (`src/js/vista-historial.js`): calendario mensual (lunes primero) navegable por los últimos 92 días. Cada día con registro muestra sus puntos; si superan el objetivo de ese día lleva «↑», franja roja y se anuncia en su `aria-label`. Al tocar un día se ve su detalle (alimentos, nutrientes y totales, solo lectura: borrar sigue siendo de «Hoy»). Debajo, una gráfica de puntos por día **del mes mostrado** con línea de objetivo y tooltip, y un resumen del mes: media diaria, días dentro del objetivo, media de kcal y de azúcares. Las medias de puntos cuentan solo días con registro; las de kcal y azúcares excluyen los días con alimentos sin nutrientes.
+- **Productos**: cada producto de los últimos 92 días con su puntuación de referencia (por 100 g o por ración), nº de veces y última vez, más sus valores de referencia. Se calcula en el momento a partir de los alimentos guardados (`productos` en `src/js/historico.js`), no se guarda aparte, así que se poda a la vez. Dos alimentos son el mismo producto si coinciden nombre (sin distinguir mayúsculas ni espacios de los extremos), modo y los 4 valores. Solo consulta: no recarga productos (eso es #4).
+- **Alimentos anteriores a esta versión**: los guardados antes del histórico solo tienen nombre, puntos, cantidad y hora. No tienen nutrientes ni valores de referencia: salen en el calendario y el detalle («Sin detalle nutricional»), no cuentan en las medias de kcal y azúcares y no aparecen en Productos. No se pueden reconstruir.
+
+### Cómo se guarda (`src/js/historico.js`)
+
+Todo vive en `localStorage` del dispositivo; no sale a ninguna red.
+
+| Clave | Contenido |
+|---|---|
+| `puntos-v2` | El histórico: objetivo actual y, por día (`AAAA-MM-DD`), su objetivo y sus alimentos con kcal, saturadas, azúcares y proteínas ya escaladas a lo consumido, más los valores de referencia, modo y cantidad |
+| `puntos-v1` | **Espejo** del día de hoy en el formato antiguo (`{dia, items:[{n,p,d,h}], meta}`). Se escribe en cada guardado para poder volver atrás |
+| `puntos-v1-respaldo` | Copia literal de `puntos-v1` tal como estaba antes de la primera migración. Se escribe una vez |
+| `puntos-v2-danado` | Copia literal de `puntos-v2` si no se pudo interpretar (JSON roto o versión desconocida); entonces se reconstruye desde `puntos-v1`. Se escribe una vez |
+
+- **Poda**: se conservan 92 días (hoy incluido, `DIAS_HISTORICO`); al cambiar de día se borran los anteriores y los días vacíos.
+- **Migración**: al primer arranque se lee `puntos-v1` y su día (de hoy o anterior, si cae en los 92 días) pasa al histórico sin perder nada.
+- **Datos leídos como no fiables**: solo se aceptan fechas válidas, números y textos con la forma esperada; lo inválido se descarta sin corregir.
+- **Las copias `puntos-v1-respaldo` y `puntos-v2-danado` NO se podan y no caducan.** `puntos-v2-danado` puede contener hasta 92 días de consumo alimentario (dato que puede considerarse de salud). Se quedan solo en este dispositivo, sin enviarse a ningún sitio; para borrarlas hay que quitarlas a mano (Ajustes del navegador → datos del sitio, o DevTools). Es un pendiente conocido: no hay caducidad automática.
+
+### Marcha atrás
+
+No hay runbook previo en el repo; el procedimiento previsto es:
+
+1. PR con `git revert -m 1 <merge de #3>` a `main`. CI publica Pages con otra `VERSION` y la PWA se actualiza al abrirla. En el APK, instalar el APK anterior (Releases o Actions → Artifacts).
+2. **Datos**: la versión anterior lee `puntos-v1`, que es el espejo de hoy en su formato exacto, así que ve el día en curso intacto. `puntos-v2` se queda en el dispositivo sin uso; no se borra nada.
+3. **Al volver a avanzar**: si la versión vieja cambió `puntos-v1`, se integra el día que escribió (los alimentos que ya existían conservan sus nutrientes). Los días intermedios registrados durante la vuelta atrás, si duró más de un día, **se pierden**, igual que la versión vieja pierde el día anterior al cambiar de día.
+4. Recuperación manual: las claves `puntos-v1-respaldo` y `puntos-v2-danado` se pueden copiar desde DevTools / `chrome://inspect`.
+
+### Decisión de diseño (ADR resumido)
+
+- **Contexto**: v1 guardaba un solo día y sin nutrientes; #3 necesita 92 días con nutrientes; los datos solo existen en el móvil, sin servidor ni copia.
+- **Decisión**: clave nueva `puntos-v2` + espejo de hoy en `puntos-v1` + copia única de respaldo.
+- **Descartadas**: reescribir `puntos-v1` (rompería la vuelta atrás), una clave por día (poda y exportación más caras), IndexedDB (asíncrono y sin ventaja a este tamaño), un índice de productos aparte (se desincronizaría con la poda).
+- **Consecuencias**: cada guardado escribe dos claves mientras exista el espejo; una migración futura debe seguir el patrón (leer vN, no borrar vN-1); #4 (exportar/importar, recientes) consume el objeto `puntos-v2`.
+- **No verificado**: límite de `localStorage` y tiempos de guardado en el WebView del APK y en un móvil real; botón «atrás» con navegación por hash en el APK. La estimación (92 días × 15 alimentos) es < 400 000 caracteres, fijada con un test.
+
 ## Idiomas del escáner
 
 - **Lector de etiquetas** (`src/js/label-parser.js`): reconoce la tabla nutricional en español, inglés, francés, alemán, italiano, portugués y neerlandés, con tilde o sin ella. No confunde «insaturadas» con «saturadas» ni toma el azúcar de la lista de ingredientes.
@@ -53,6 +94,9 @@ src/                  ← la app (lo que se publica y lo que empaqueta el APK)
   index.html
   css/styles.css
   js/calc.js          ← fórmula y estado del día (lógica pura, con tests)
+  js/historico.js     ← histórico de 92 días, migración, poda, calendario y productos (lógica pura, con tests)
+  js/grafica.js       ← geometría de la gráfica SVG (lógica pura, con tests)
+  js/vista-historial.js ← vistas Historial y Productos
   js/label-parser.js  ← extrae los 4 valores del texto OCR y detecta el idioma (con tests)
   js/idiomas.js       ← idiomas OCR disponibles y su selección (con tests)
   js/preprocesado.js  ← escala y binarización de la foto antes del OCR (con tests)
@@ -112,5 +156,5 @@ cambio en rama ──► Pull Request ──► CI: tests ✔ ──► merge a 
 ## Notas
 
 - El APK que se genera es de tipo *debug*, válido para instalarlo en tu móvil. Para subirla a Google Play haría falta firmarla con una clave propia (`assembleRelease` + keystore en los *secrets* del repo).
-- Los datos del día se guardan en el propio móvil (localStorage) y se reinician a medianoche, hora local.
+- Los datos se guardan en el propio móvil (localStorage), 92 días; ver «Historial y Productos». «Hoy» pasa a un día nuevo a medianoche, hora local.
 - La lectura de etiquetas puede fallar con poca luz o con la foto torcida: revisa siempre los números antes de añadir.
