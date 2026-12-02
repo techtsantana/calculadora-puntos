@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1c4a68">
+<meta name="description" content="Calcula los puntos de un alimento escaneando su etiqueta o con 4 valores, y lleva la cuenta del día.">
+<title>Calculadora de Puntos</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<main>
+<header>
+  <h1>Calculadora de Puntos</h1>
+  <p>Escanea la etiqueta o introduce los 4 valores</p>
+</header>
+
+<section class="card">
+  <div class="tabs" role="tablist">
+    <button role="tab" id="t100" aria-selected="true" type="button">Datos por 100 g / ml</button>
+    <button role="tab" id="trac" aria-selected="false" type="button">Datos por ración</button>
+  </div>
+
+  <button class="scan" id="scanBtn" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.5"/></svg>
+    Escanear etiqueta con la cámara
+  </button>
+  <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+  <input type="file" id="gal" accept="image/*" hidden>
+  <button class="link" id="galBtn" type="button">o elegir una foto de la galería</button>
+  <p class="hint" id="hint" role="status"></p>
+
+  <div class="f">
+    <label for="nombre">Nombre del producto <span>(opcional, para tu lista)</span></label>
+    <input type="text" id="nombre" placeholder="Ej. Yogur griego, Galletas, Queso…" autocomplete="off">
+  </div>
+  <div class="grid">
+    <div class="f"><label for="kcal">1. Calorías <span>(kcal)</span></label><input type="text" id="kcal" inputmode="decimal" placeholder="0"></div>
+    <div class="f"><label for="sat">2. Grasas saturadas <span>(g)</span></label><input type="text" id="sat" inputmode="decimal" placeholder="0"></div>
+    <div class="f"><label for="azu">3. Azúcares <span>(g)</span></label><input type="text" id="azu" inputmode="decimal" placeholder="0"></div>
+    <div class="f"><label for="pro">4. Proteínas <span>(g)</span></label><input type="text" id="pro" inputmode="decimal" placeholder="0"></div>
+  </div>
+  <div class="f">
+    <label for="peso" id="pesoLbl">Peso de tu ración <span>(en gramos o ml que vas a comer)</span></label>
+    <input type="text" id="peso" inputmode="decimal" value="100">
+  </div>
+
+  <div class="res" aria-live="polite">
+    <small>PUNTUACIÓN ESTIMADA</small>
+    <b id="pts">0 pts</b>
+    <span id="exacto">Valor exacto: 0,00 puntos</span>
+  </div>
+  <div class="row">
+    <button class="btn main" id="add" type="button">+ Añadir a mi día</button>
+    <button class="btn" id="clear" type="button">Limpiar</button>
+  </div>
+</section>
+
+<section class="card" id="dia">
+  <div class="top"><span>Consumo acumulado hoy</span><span><span id="tot">0</span> / <span id="meta">33</span> pts <button id="editGoal" type="button">cambiar</button></span></div>
+  <div class="goal" id="goalBox"><label for="goalIn">Objetivo diario</label><input type="text" id="goalIn" inputmode="numeric"><button class="btn" id="goalOk" type="button">OK</button></div>
+  <div class="bar" id="bar"><i></i></div>
+  <ul id="list"></ul>
+  <button class="btn full" id="reset" type="button">Reiniciar día (0 pts)</button>
+</section>
+
+<footer>
+  <p>Fórmula estimada: (kcal × 0,0305) + (Saturadas × 0,275) + (Azúcares × 0,12) − (Proteínas × 0,098).</p>
+  <p>Solo orientativo. La lectura automática de etiquetas puede equivocarse: revisa los números antes de añadir.</p>
+</footer>
+</main>
+
+<div id="scanning" role="status"><div><div class="spin"></div><span id="scanTxt">Leyendo la etiqueta…</span></div></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

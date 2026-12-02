@@ -1,0 +1,8 @@
+{
+  "appId": "app.calculadorapuntos",
+  "appName": "Calculadora de Puntos",
+  "webDir": "src",
+  "android": {
+    "backgroundColor": "#1c4a68"
+  }
+}

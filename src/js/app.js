@@ -1,0 +1,136 @@
+import { puntos, parseNum, tieneValores, totalDia, cargarEstado, hoyLocal } from './calc.js';
+
+const $ = id => document.getElementById(id);
+const CLAVE = 'puntos-v1';
+const fmt = (n, d = 2) => n.toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+let modo = '100';
+let st = cargarEstado(leer());
+
+function leer() { try { return JSON.parse(localStorage.getItem(CLAVE)); } catch { return null; } }
+function guardar() { try { localStorage.setItem(CLAVE, JSON.stringify(st)); } catch { /* sin almacenamiento */ } }
+
+const valores = () => ({ kcal: $('kcal').value, sat: $('sat').value, azu: $('azu').value, pro: $('pro').value });
+const calcular = () => puntos(valores(), { modo, cantidad: $('peso').value });
+
+function aviso(t, clase) { const h = $('hint'); h.textContent = t; h.className = 'hint' + (clase ? ' ' + clase : ''); }
+
+function pintarResultado() {
+  const p = calcular();
+  $('pts').textContent = Math.round(p) + ' pts';
+  $('exacto').textContent = 'Valor exacto: ' + fmt(p) + ' puntos';
+}
+
+function ponerModo(m, { resetCantidad = true } = {}) {
+  modo = m;
+  $('t100').setAttribute('aria-selected', m === '100');
+  $('trac').setAttribute('aria-selected', m === 'rac');
+  $('pesoLbl').innerHTML = m === '100'
+    ? 'Peso de tu ración <span>(en gramos o ml que vas a comer)</span>'
+    : 'Número de raciones <span>(las que vas a comer)</span>';
+  if (resetCantidad) $('peso').value = m === '100' ? 100 : 1;
+  pintarResultado();
+}
+
+function pintarDia() {
+  if (st.dia !== hoyLocal()) { st = cargarEstado(st); guardar(); }
+  const tot = totalDia(st.items);
+  $('tot').textContent = Math.round(tot);
+  $('meta').textContent = st.meta;
+  $('reset').textContent = 'Reiniciar día (' + Math.round(tot) + ' pts)';
+  $('bar').querySelector('i').style.width = Math.min(100, tot / st.meta * 100) + '%';
+  $('bar').classList.toggle('over', tot > st.meta);
+  const L = $('list');
+  L.textContent = '';
+  if (!st.items.length) {
+    const e = document.createElement('li'); e.className = 'empty';
+    e.textContent = 'Aún no has añadido alimentos hoy.'; L.append(e); return;
+  }
+  st.items.forEach((it, i) => {
+    const li = document.createElement('li');
+    const d = document.createElement('div'); d.textContent = it.n;
+    const em = document.createElement('em'); em.textContent = it.h + ' · ' + it.d; d.append(em);
+    const s = document.createElement('strong'); s.textContent = Math.round(it.p) + ' pts';
+    const x = document.createElement('button');
+    x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Quitar ' + it.n);
+    x.onclick = () => { st.items.splice(i, 1); guardar(); pintarDia(); };
+    li.append(d, s, x); L.append(li);
+  });
+}
+
+function limpiar() {
+  ['nombre', 'kcal', 'sat', 'azu', 'pro'].forEach(id => $(id).value = '');
+  ponerModo(modo); aviso('');
+}
+
+$('t100').onclick = () => ponerModo('100');
+$('trac').onclick = () => ponerModo('rac');
+['kcal', 'sat', 'azu', 'pro', 'peso'].forEach(id => $(id).addEventListener('input', pintarResultado));
+$('clear').onclick = limpiar;
+
+$('add').onclick = () => {
+  if (!tieneValores(valores())) { aviso('Introduce al menos un valor.', 'err'); return; }
+  const c = parseNum($('peso').value);
+  if (!c) { aviso(modo === '100' ? 'Indica cuántos gramos vas a comer.' : 'Indica cuántas raciones.', 'err'); return; }
+  const p = calcular();
+  const d = modo === '100' ? fmt(c, 0) + ' g' : fmt(c, c % 1 ? 1 : 0) + (c === 1 ? ' ración' : ' raciones');
+  st.items.push({ n: $('nombre').value.trim() || 'Alimento', p, d, h: new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) });
+  guardar(); pintarDia();
+  limpiar();
+  aviso('Añadido: ' + Math.round(p) + ' pts', 'ok');
+  $('dia').scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+
+$('reset').onclick = () => {
+  const b = $('reset');
+  if (b.dataset.c) { st.items = []; guardar(); pintarDia(); delete b.dataset.c; return; }
+  b.dataset.c = 1; b.textContent = '¿Seguro? Pulsa otra vez para borrar';
+  setTimeout(() => { delete b.dataset.c; pintarDia(); }, 3000);
+};
+
+$('editGoal').onclick = () => { $('goalBox').classList.toggle('on'); $('goalIn').value = st.meta; $('goalIn').focus(); };
+$('goalOk').onclick = () => {
+  const v = Math.round(parseNum($('goalIn').value));
+  if (v > 0) { st.meta = v; guardar(); pintarDia(); }
+  $('goalBox').classList.remove('on');
+};
+
+/* ---- Escáner ---- */
+$('scanBtn').onclick = () => $('cam').click();
+$('galBtn').onclick = () => $('gal').click();
+
+async function alFoto(e) {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  const capa = $('scanning'), txt = $('scanTxt');
+  capa.classList.add('on'); txt.textContent = 'Preparando la foto…'; aviso('');
+  try {
+    const { leerEtiqueta } = await import('./scanner.js');
+    const { valores: v } = await leerEtiqueta(f, t => { txt.textContent = t; });
+    if (!v) { aviso('No he encontrado la tabla nutricional. Prueba con más luz y la tabla de frente.', 'err'); return; }
+    const put = (id, x) => { $(id).value = String(x > 0 ? x : 0).replace('.', ','); };
+    put('kcal', v.kcal); put('sat', v.sat); put('azu', v.azu); put('pro', v.pro);
+    if (modo !== '100') ponerModo('100'); else pintarResultado();
+    aviso(v.encontrados < 4
+      ? `Leídos ${v.encontrados} de 4 valores (por 100 g). Completa el resto a mano.`
+      : 'Etiqueta leída (por 100 g). Revisa los valores antes de añadir.', v.encontrados < 4 ? 'err' : 'ok');
+  } catch (err) {
+    aviso(err && err.code === 'offline'
+      ? 'Necesitas internet la primera vez que usas el escáner.'
+      : 'No se pudo leer la foto. Inténtalo de nuevo o escribe los valores.', 'err');
+    console.error(err);
+  } finally { capa.classList.remove('on'); }
+}
+$('cam').onchange = alFoto;
+$('gal').onchange = alFoto;
+
+// Si la app queda abierta pasada la medianoche, empieza un día nuevo al volver.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pintarDia(); });
+
+ponerModo('100');
+pintarDia();
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.Capacitor) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

@@ -1,0 +1,76 @@
+name: APK Android
+
+# Compila el APK en la nube (no hace falta Android Studio en tu PC).
+# - En cada push a main: APK descargable en la pestaña Actions → la ejecución → "Artifacts".
+# - Al crear una etiqueta v1.0.0, v1.1.0…: además se publica como Release en GitHub.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Tests
+        run: node --test tests/
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Dependencias de Capacitor
+        run: npm install --no-audit --no-fund
+
+      - name: Generar proyecto Android
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Icono de la app
+        run: |
+          command -v convert || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
+          for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            dir=android/app/src/main/res/mipmap-${d%%:*}
+            size=${d##*:}
+            convert src/icons/icon-512.png -resize ${size}x${size} $dir/ic_launcher.png
+            convert src/icons/icon-512.png -resize ${size}x${size} $dir/ic_launcher_round.png
+            convert src/icons/maskable-512.png -resize $((size*9/4))x$((size*9/4)) $dir/ic_launcher_foreground.png
+          done
+          sed -i 's/#FFFFFF/#1C4A68/I' android/app/src/main/res/values/ic_launcher_background.xml || true
+
+      - name: Versión del APK
+        run: |
+          NAME="${GITHUB_REF_NAME#v}"
+          [[ "$GITHUB_REF" == refs/tags/v* ]] || NAME="1.0.${GITHUB_RUN_NUMBER}"
+          sed -i "s/versionCode 1$/versionCode ${GITHUB_RUN_NUMBER}/; s/versionName \"1.0\"/versionName \"${NAME}\"/" android/app/build.gradle
+
+      - name: Compilar APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          mv app/build/outputs/apk/debug/app-debug.apk ../calculadora-puntos.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calculadora-puntos-apk
+          path: calculadora-puntos.apk
+
+      - name: Publicar Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: calculadora-puntos.apk
+          generate_release_notes: true
