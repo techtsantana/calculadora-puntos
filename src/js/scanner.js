@@ -1,9 +1,11 @@
 // Escáner de etiquetas con OCR en el propio dispositivo (Tesseract.js).
-// No envía la foto a ningún servidor; solo descarga el motor y el idioma la primera vez.
+// No envía la foto a ningún servidor; solo descarga el motor y cada idioma la primera vez.
 import { parseEtiqueta } from './label-parser.js';
+import { IDIOMA_BASE, normalizarIdiomas } from './idiomas.js';
 
 const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 let workerPromesa = null;
+let workerClave = '';
 let alProgreso = () => {};
 
 function cargarScript(src) {
@@ -17,12 +19,34 @@ function cargarScript(src) {
   });
 }
 
-function obtenerWorker() {
+/**
+ * Un único worker cacheado para la combinación de idiomas pedida. Si cambia la combinación,
+ * se cierra el anterior y se crea otro (más fiable que reinicializarlo si falla a medias sin red).
+ * @param {string[]} langs Códigos OCR ya normalizados (lista blanca de idiomas.js).
+ */
+async function obtenerWorker(langs) {
+  const clave = langs.join('+');
+  if (workerPromesa && workerClave !== clave) {
+    const anterior = workerPromesa;
+    workerPromesa = null;
+    try { await (await anterior).terminate(); } catch { /* el viejo ya no sirve: se ignora */ }
+  }
   if (!workerPromesa) {
-    workerPromesa = (async () => {
+    workerClave = clave;
+    const promesa = (async () => {
       await cargarScript(TESSERACT_URL);
-      return window.Tesseract.createWorker('spa', 1, { logger: m => alProgreso(m) });
-    })().catch(e => { workerPromesa = null; throw e; });
+      try {
+        // tesseract.js 5.1.1 no rechaza createWorker si falla la descarga de un idioma: avisa por
+        // errorHandler y la promesa se queda colgada. Lo convertimos en un rechazo.
+        return await new Promise((ok, ko) => {
+          window.Tesseract.createWorker(langs, 1, { logger: m => alProgreso(m), errorHandler: ko }).then(ok, ko);
+        });
+      } catch (e) {
+        if (navigator.onLine === false) throw Object.assign(new Error('No se pudo descargar el idioma'), { code: 'offline', cause: e });
+        throw e;
+      }
+    })().catch(e => { if (workerPromesa === promesa) workerPromesa = null; throw e; });
+    workerPromesa = promesa;
   }
   return workerPromesa;
 }
@@ -56,15 +80,16 @@ async function preparar(file) {
 /**
  * @param {File} file
  * @param {(texto:string)=>void} onEstado
+ * @param {string[]} idiomas Códigos OCR (p. ej. ['spa','eng']); se filtran con normalizarIdiomas.
  * @returns {Promise<{valores: ReturnType<typeof parseEtiqueta>, texto: string}>}
  */
-export async function leerEtiqueta(file, onEstado = () => {}) {
+export async function leerEtiqueta(file, onEstado = () => {}, idiomas = [IDIOMA_BASE]) {
   alProgreso = m => {
     if (m.status === 'recognizing text') onEstado(`Leyendo la etiqueta… ${Math.round(m.progress * 100)} %`);
     else if (/load|initializ/i.test(m.status)) onEstado('Preparando el lector (solo la primera vez)…');
   };
   const canvas = await preparar(file);
-  const worker = await obtenerWorker();
+  const worker = await obtenerWorker(normalizarIdiomas(idiomas));
   const { data } = await worker.recognize(canvas);
   return { valores: parseEtiqueta(data.text), texto: data.text };
 }

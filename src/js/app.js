@@ -1,4 +1,5 @@
 import { puntos, parseNum, tieneValores, totalDia, cargarEstado, hoyLocal } from './calc.js';
+import { IDIOMA_BASE, CLAVE_IDIOMAS, IDIOMAS_OCR, normalizarIdiomas, nombreIdioma } from './idiomas.js';
 
 const $ = id => document.getElementById(id);
 const CLAVE = 'puntos-v1';
@@ -95,6 +96,36 @@ $('goalOk').onclick = () => {
   $('goalBox').classList.remove('on');
 };
 
+/* ---- Idiomas del escáner ---- */
+let idiomas = normalizarIdiomas(leerIdiomas());
+
+function leerIdiomas() { try { return JSON.parse(localStorage.getItem(CLAVE_IDIOMAS)); } catch { return null; } }
+function guardarIdiomas() { try { localStorage.setItem(CLAVE_IDIOMAS, JSON.stringify(idiomas)); } catch { /* sin almacenamiento */ } }
+
+function pintarResumenIdiomas() {
+  const nombres = IDIOMAS_OCR.filter(l => idiomas.includes(l.ocr)).map(l => l.nombre);
+  $('langsSum').textContent = 'Idiomas del escáner: ' + nombres.join(', ');
+}
+
+function pintarIdiomas() {
+  const fs = $('idiomas');
+  IDIOMAS_OCR.filter(l => l.ocr !== IDIOMA_BASE).forEach(l => {
+    const lab = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.value = l.ocr; cb.checked = idiomas.includes(l.ocr);
+    cb.onchange = () => {
+      const marcados = [...fs.querySelectorAll('input[type=checkbox]:checked')].map(x => x.value);
+      idiomas = normalizarIdiomas(marcados);
+      guardarIdiomas(); pintarResumenIdiomas();
+    };
+    const mb = document.createElement('span');
+    mb.textContent = '(' + fmt(l.mb, 1) + ' MB)';
+    lab.append(cb, ' ' + l.nombre + ' ', mb);
+    fs.append(lab);
+  });
+  pintarResumenIdiomas();
+}
+
 /* ---- Escáner ---- */
 $('scanBtn').onclick = () => $('cam').click();
 $('galBtn').onclick = () => $('gal').click();
@@ -107,17 +138,18 @@ async function alFoto(e) {
   capa.classList.add('on'); txt.textContent = 'Preparando la foto…'; aviso('');
   try {
     const { leerEtiqueta } = await import('./scanner.js');
-    const { valores: v } = await leerEtiqueta(f, t => { txt.textContent = t; });
+    const { valores: v } = await leerEtiqueta(f, t => { txt.textContent = t; }, idiomas);
     if (!v) { aviso('No he encontrado la tabla nutricional. Prueba con más luz y la tabla de frente.', 'err'); return; }
     const put = (id, x) => { $(id).value = String(x > 0 ? x : 0).replace('.', ','); };
     put('kcal', v.kcal); put('sat', v.sat); put('azu', v.azu); put('pro', v.pro);
     if (modo !== '100') ponerModo('100'); else pintarResultado();
+    const idi = nombreIdioma(v.idioma) ? ', en ' + nombreIdioma(v.idioma) : '';
     aviso(v.encontrados < 4
-      ? `Leídos ${v.encontrados} de 4 valores (por 100 g). Completa el resto a mano.`
-      : 'Etiqueta leída (por 100 g). Revisa los valores antes de añadir.', v.encontrados < 4 ? 'err' : 'ok');
+      ? `Leídos ${v.encontrados} de 4 valores (por 100 g${idi}). Completa el resto a mano.`
+      : `Etiqueta leída (por 100 g${idi}). Revisa los valores antes de añadir.`, v.encontrados < 4 ? 'err' : 'ok');
   } catch (err) {
     aviso(err && err.code === 'offline'
-      ? 'Necesitas internet la primera vez que usas el escáner.'
+      ? 'Necesitas internet la primera vez que usas el escáner o un idioma nuevo.'
       : 'No se pudo leer la foto. Inténtalo de nuevo o escribe los valores.', 'err');
     console.error(err);
   } finally { capa.classList.remove('on'); }
@@ -130,6 +162,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) pint
 
 ponerModo('100');
 pintarDia();
+pintarIdiomas();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.Capacitor) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
