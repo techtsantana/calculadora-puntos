@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   LADO_MAX_A, LADO_MAX_B, LADO_MIN,
   factorEscala, aGrises, umbralOtsu, binarizar, binarizarAdaptativo, volcarGris,
+  FRANJAS_B, ALTO_FRANJA_B, franjasHorizontales,
 } from '../src/js/preprocesado.js';
 
 const casi = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≈ ${b}`);
@@ -106,4 +107,54 @@ test('volcarGris: R = G = B = v y alfa 255 sobre el RGBA dado', () => {
   const r = volcarGris(new Uint8ClampedArray([0, 200]), rgba);
   assert.equal(r, rgba);
   assert.deepEqual([...rgba], [0, 0, 0, 255, 200, 200, 200, 255]);
+});
+
+test('constantes de la pasada B en franjas', () => {
+  assert.equal(FRANJAS_B, 2);
+  assert.equal(ALTO_FRANJA_B, 0.6);
+});
+
+test('franjasHorizontales: 2 franjas de 0,6 solapadas sobre 1500×2000', () => {
+  assert.deepEqual(franjasHorizontales(1500, 2000), [
+    { left: 0, top: 0, width: 1500, height: 1200 },
+    { left: 0, top: 800, width: 1500, height: 1200 },
+  ]);
+});
+
+test('franjasHorizontales: 3 franjas de 0,45 sobre 100×1000', () => {
+  const f = franjasHorizontales(100, 1000, 3, 0.45);
+  assert.deepEqual(f.map(r => r.top), [0, 275, 550]);
+  assert.deepEqual(f.map(r => r.height), [450, 450, 450]);
+});
+
+test('franjasHorizontales: cubren la imagen entera, sin huecos y dentro de sus límites', () => {
+  for (const [ancho, alto] of [[1500, 2000], [1200, 1600], [999, 1001], [7, 13]]) {
+    for (let n = 2; n <= 6; n++) {
+      for (const fraccion of [0.25, 0.3, 0.36, 0.4, 0.45, 0.5, 0.6, 0.9]) {
+        if (n * fraccion <= 1) continue;
+        const caso = `${ancho}×${alto}, n=${n}, fracción=${fraccion}`;
+        const f = franjasHorizontales(ancho, alto, n, fraccion);
+        assert.equal(f.length, n, caso);
+        assert.equal(f[0].top, 0, caso);
+        assert.equal(f.at(-1).top + f.at(-1).height, alto, caso);
+        for (let i = 0; i < f.length; i++) {
+          const r = f[i];
+          assert.ok(r.left === 0 && r.width === ancho, caso);
+          assert.ok(r.top >= 0 && r.height > 0 && r.top + r.height <= alto, caso);
+          if (i > 0) assert.ok(r.top <= f[i - 1].top + f[i - 1].height, `${caso}: hueco antes de la franja ${i}`);
+        }
+      }
+    }
+  }
+});
+
+test('franjasHorizontales: entradas no válidas → la imagen entera, o [] si las medidas no valen', () => {
+  const entera = [{ left: 0, top: 0, width: 1500, height: 2000 }];
+  assert.deepEqual(franjasHorizontales(1500, 2000, 1), entera);
+  assert.deepEqual(franjasHorizontales(1500, 2000, 2, 0), entera);
+  assert.deepEqual(franjasHorizontales(1500, 2000, 2, 1), entera);
+  assert.deepEqual(franjasHorizontales(1500, 2000, NaN), entera);
+  assert.deepEqual(franjasHorizontales(1500, 2000, 2, NaN), entera);
+  assert.deepEqual(franjasHorizontales(0, 2000), []);
+  assert.deepEqual(franjasHorizontales(1500, NaN), []);
 });
