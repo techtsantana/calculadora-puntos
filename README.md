@@ -36,7 +36,8 @@ Tarjeta al final de «Historial» (`src/js/vista-copia.js`; lógica en `src/js/c
 - **El fichero contiene tu histórico de alimentos** (dato que puede considerarse de salud): guárdalo en un sitio privado. `.gitignore` excluye `calculadora-puntos-*.json` para que no entre al repo por error.
 - **Caché del APK.** Antes de cada exportación se borran las anteriores `calculadora-puntos-AAAA-MM-DD.json` de la caché de la app; queda como mucho el fichero de la última exportación, hasta que el sistema limpie la caché. No se borra justo tras compartir, para no romper la app que lo recibe.
 - **Dependencias del APK:** `@capacitor/filesystem` y `@capacitor/share`, ambas `6.0.4` exactas (`package.json`); `cap sync` las registra en el build de Actions. Decisión: [ADR-0002](docs/adr/0002-copia-de-seguridad-json-con-filesystem-y-share.md).
-- **No verificado**: compilar el APK con los plugins (solo se puede en Actions: `gh workflow run android.yml --ref feat/4-recientes-copia`), exportar con la hoja de compartir e importar en un móvil real, si el selector de ficheros del APK deja elegir el `.json` (el `<input>` no lleva `accept` a propósito) y la cuota de `localStorage` en el WebView con la copia previa. En la PWA, exportar, importar, deshacer y ficheros erróneos sí se probaron en Chrome.
+- **Verificado**: el APK compila con los plugins (Actions, run 47526088951: `cap sync` detecta `@capacitor/filesystem@6.0.4` y `@capacitor/share@6.0.4` y Gradle termina en BUILD SUCCESSFUL).
+- **No verificado** (falta un móvil real): la hoja de compartir al exportar, importar, si el selector de ficheros del APK deja elegir el `.json` (el `<input>` no lleva `accept` a propósito) y la cuota de `localStorage` en el WebView con la copia previa. En la PWA, exportar, importar, deshacer y ficheros erróneos sí se probaron en Chrome.
 
 ### Objetivo diario
 

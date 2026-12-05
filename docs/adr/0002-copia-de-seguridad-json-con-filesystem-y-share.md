@@ -2,7 +2,7 @@
 
 - **Estado:** Aceptada
 - **Fecha:** 2026-12-05
-- **Tarea:** #4 · rama `feat/4-recientes-copia` (PR aún sin abrir)
+- **Tarea:** #4
 - **Decide:** Tomás
 
 ## Contexto
@@ -34,5 +34,6 @@ Los datos solo viven en `localStorage` (ADR-0001). La PWA y el APK tienen almace
 - El fichero exportado contiene el histórico de alimentos: hay que guardarlo en un sitio privado. `.gitignore` excluye `calculadora-puntos-*.json`.
 - Caché del APK: antes de cada exportación se borran las anteriores que casen con `calculadora-puntos-AAAA-MM-DD.json`; queda como mucho el fichero de la última exportación hasta que el sistema limpie la caché. No se borra tras compartir, para no romper la app que lo recibe.
 - Nuevo módulo en el precache de `src/sw.js`: `tests/sw.test.js` comprueba que todo `src/js/*.js` está listado.
-- No verificado: compilación del APK con los plugins (falta Actions), hoja de compartir y selector de ficheros en un móvil, y cuota de `localStorage` en el WebView con la copia previa. Se comprueba con `gh workflow run android.yml --ref feat/4-recientes-copia` y la prueba manual en un móvil.
+- Verificado: el APK compila con los plugins (Actions, run 47526088951: `cap sync` detecta `@capacitor/filesystem@6.0.4` y `@capacitor/share@6.0.4`, Gradle BUILD SUCCESSFUL).
+- No verificado (falta un móvil real): la hoja de compartir, importar, el selector de ficheros sin `accept` y la cuota de `localStorage` en el WebView con la copia previa.
 - Revisar si Capacitor sube a la 7 (plugins con peer `@capacitor/core ^6`), si se quiere fusionar al importar (bastaría una función pura nueva que sustituya a `nuevo` en `reemplazarHistorico`) o si se acota con más detalle el saneado de números y textos.
