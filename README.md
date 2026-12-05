@@ -18,8 +18,29 @@ Las dos funcionan sin conexión. El escáner necesita internet **la primera vez*
 Tres vistas, elegidas por el hash de la URL (`#` Hoy, `#historial`, `#productos`) con la barra «Secciones» de arriba.
 
 - **Historial** (`src/js/vista-historial.js`): calendario mensual (lunes primero) navegable por los últimos 92 días (al cambiar de mes con ‹ › se selecciona el último día con registro de ese mes). Cada día con registro muestra sus puntos; si superan el objetivo de ese día lleva «↑», franja roja y se anuncia en su `aria-label`. Al tocar un día se ve su detalle (alimentos, nutrientes y totales, solo lectura: borrar sigue siendo de «Hoy»). Debajo, una gráfica de puntos por día **del mes mostrado** con línea de objetivo y tooltip, y un resumen del mes: media diaria, días dentro del objetivo, media de kcal y de azúcares. Las medias de puntos cuentan solo días con registro; las de kcal y azúcares excluyen los días con alimentos sin nutrientes.
-- **Productos**: cada producto de los últimos 92 días con su puntuación de referencia (por 100 g o por ración), nº de veces y última vez, más sus valores de referencia. Se calcula en el momento a partir de los alimentos guardados (`productos` en `src/js/historico.js`), no se guarda aparte, así que se poda a la vez. Dos alimentos son el mismo producto si coinciden nombre (sin distinguir mayúsculas ni espacios de los extremos), modo y los 4 valores. Solo consulta: no recarga productos (eso es #4).
+- **Productos**: cada producto de los últimos 92 días con su puntuación de referencia (por 100 g o por ración), nº de veces y última vez, más sus valores de referencia. Se calcula en el momento a partir de los alimentos guardados (`productos` en `src/js/historico.js`), no se guarda aparte, así que se poda a la vez. Dos alimentos son el mismo producto si coinciden nombre (sin distinguir mayúsculas ni espacios de los extremos), modo y los 4 valores. Solo consulta: para recargar un producto en el formulario está «Recientes», en Hoy.
 - **Alimentos anteriores a esta versión**: los guardados antes del histórico solo tienen nombre, puntos, cantidad y hora. No tienen nutrientes ni valores de referencia: salen en el calendario y el detalle («Sin detalle nutricional»), no cuentan en las medias de kcal y azúcares y no aparecen en Productos. No se pueden reconstruir.
+
+### Recientes
+
+En «Hoy», sobre el formulario, aparecen los últimos 5 productos distintos (`RECIENTES_MAX`, `recientes` en `src/js/historico.js`), el más reciente primero, con su puntuación de referencia («N pts por 100 g» o «por ración»). Al tocar uno se rellenan nombre, los 4 valores, el modo y la última cantidad usada, y el foco queda en la cantidad para ajustarla; **no se añade nada hasta pulsar «Añadir»**. El bloque se oculta si no hay productos; los alimentos anteriores a esta versión (sin nutrientes) no entran, igual que en Productos.
+
+### Copia de seguridad
+
+Tarjeta al final de «Historial» (`src/js/vista-copia.js`; lógica en `src/js/copia.js`). Sirve para recuperar el histórico en otro móvil o tras reinstalar, y para pasarlo entre la PWA y el APK, que tienen `localStorage` separado.
+
+- **Exportar copia.** PWA: descarga `calculadora-puntos-AAAA-MM-DD.json`. APK: se escribe el fichero en la caché privada de la app y se abre la hoja de compartir de Android (Drive, Archivos, correo…) para guardarlo o enviarlo. Contiene `v`, `app`, `exportado`, `meta` y `dias` (los últimos 92 días).
+- **Importar copia.** En las dos plataformas se elige el fichero con el selector. Se muestra un resumen (días, rango, alimentos, y cuántos se descartan por no ser válidos o tener más de 3 meses) y hay que confirmar con «Sustituir mi histórico» (o «Cancelar»). Se rechazan ficheros de más de 2 MB, que no sean JSON, que no sean una copia de esta app o que no tengan días de los últimos 3 meses; en esos casos no se cambia nada.
+- **Importar sustituye, no fusiona.** Antes de sustituir se guarda el histórico actual en `puntos-v2-antes-de-importar` y aparece «Deshacer la última importación», que lo restaura y borra esa copia. **Conviene exportar antes de importar**: el «Deshacer» solo cubre la última importación.
+- **Lo importado se trata como no fiable**: pasa por la misma lista blanca que lo leído de `localStorage` (`sanearCopia`).
+- **El fichero contiene tu histórico de alimentos** (dato que puede considerarse de salud): guárdalo en un sitio privado. `.gitignore` excluye `calculadora-puntos-*.json` para que no entre al repo por error.
+- **Caché del APK.** Antes de cada exportación se borran las anteriores `calculadora-puntos-AAAA-MM-DD.json` de la caché de la app; queda como mucho el fichero de la última exportación, hasta que el sistema limpie la caché. No se borra justo tras compartir, para no romper la app que lo recibe.
+- **Dependencias del APK:** `@capacitor/filesystem` y `@capacitor/share`, ambas `6.0.4` exactas (`package.json`); `cap sync` las registra en el build de Actions. Decisión: [ADR-0002](docs/adr/0002-copia-de-seguridad-json-con-filesystem-y-share.md).
+- **No verificado**: compilar el APK con los plugins (solo se puede en Actions: `gh workflow run android.yml --ref feat/4-recientes-copia`), exportar con la hoja de compartir e importar en un móvil real, si el selector de ficheros del APK deja elegir el `.json` (el `<input>` no lleva `accept` a propósito) y la cuota de `localStorage` en el WebView con la copia previa. En la PWA, exportar, importar, deshacer y ficheros erróneos sí se probaron en Chrome.
+
+### Objetivo diario
+
+El objetivo es un entero entre 1 y 999 (`META_MAX`, `src/js/calc.js`); el campo admite 3 cifras y fuera de rango muestra un error. Un objetivo guardado o importado mayor de 999 se descarta: el general vuelve al 33 por defecto y el de un día toma el general. La gráfica acota además los valores enormes (`ESCALA_MAX`, `src/js/grafica.js`).
 
 ### Cómo se guarda (`src/js/historico.js`)
 
@@ -31,11 +52,12 @@ Todo vive en `localStorage` del dispositivo; no sale a ninguna red.
 | `puntos-v1` | **Espejo** del día de hoy en el formato antiguo (`{dia, items:[{n,p,d,h}], meta}`). Se escribe en cada guardado, antes que `puntos-v2`, para poder volver atrás |
 | `puntos-v1-respaldo` | Copia literal de `puntos-v1` tal como estaba antes de la primera migración. Se escribe una vez |
 | `puntos-v2-danado` | Copia literal de `puntos-v2` si no se pudo interpretar (JSON roto o versión desconocida); entonces se reconstruye desde `puntos-v1`. Se escribe una vez |
+| `puntos-v2-antes-de-importar` | El histórico que había justo antes de la última importación (formato `puntos-v2`), para «Deshacer». Se sobrescribe en cada importación y se borra al deshacer |
 
 - **Poda**: se conservan 92 días (hoy incluido, `DIAS_HISTORICO`); se poda al arrancar y al cambiar de día: se borran los anteriores y los días vacíos, y se conservan los días hasta mañana (los posteriores se descartan).
 - **Migración**: al primer arranque se lee `puntos-v1` y su día (de hoy o anterior, si cae en los 92 días) pasa al histórico sin perder nada.
 - **Datos leídos como no fiables**: solo se aceptan fechas válidas, números y textos con la forma esperada; lo inválido se descarta sin corregir.
-- **Las copias `puntos-v1-respaldo` y `puntos-v2-danado` NO se podan y no caducan.** `puntos-v2-danado` puede contener hasta 92 días de consumo alimentario (dato que puede considerarse de salud). Se quedan solo en este dispositivo, sin enviarse a ningún sitio; para borrarlas hay que quitarlas a mano (Ajustes del navegador → datos del sitio, o DevTools). Es un pendiente conocido: no hay caducidad automática.
+- **Las copias `puntos-v1-respaldo`, `puntos-v2-danado` y `puntos-v2-antes-de-importar` NO se podan y no caducan** (la última solo desaparece al deshacer o al sustituirse en otra importación). `puntos-v2-danado` y `puntos-v2-antes-de-importar` pueden contener hasta 92 días de consumo alimentario (dato que puede considerarse de salud). Se quedan solo en este dispositivo, sin enviarse a ningún sitio; para borrarlas hay que quitarlas a mano (Ajustes del navegador → datos del sitio, o DevTools). Es un pendiente conocido: no hay caducidad automática.
 
 ### Marcha atrás
 
@@ -44,7 +66,8 @@ No hay runbook previo en el repo; el procedimiento previsto es:
 1. PR con `git revert -m 1 <merge de #3>` a `main`. CI publica Pages con otra `VERSION` y la PWA se actualiza al abrirla. En el APK, instalar el APK anterior (Releases o Actions → Artifacts).
 2. **Datos**: la versión anterior lee `puntos-v1`, que es el espejo de hoy en su formato exacto, así que ve el día en curso intacto. `puntos-v2` se queda en el dispositivo sin uso; no se borra nada.
 3. **Al volver a avanzar**: si la versión vieja cambió `puntos-v1`, se integra el día que escribió (los alimentos que ya existían conservan sus nutrientes). Los días intermedios registrados durante la vuelta atrás, si duró más de un día, **se pierden**, igual que la versión vieja pierde el día anterior al cambiar de día.
-4. Recuperación manual: las claves `puntos-v1-respaldo` y `puntos-v2-danado` se pueden copiar desde DevTools / `chrome://inspect`.
+4. Recuperación manual: las claves `puntos-v1-respaldo`, `puntos-v2-danado` y `puntos-v2-antes-de-importar` se pueden copiar desde DevTools / `chrome://inspect`.
+5. **Revertir #4** (Recientes y copia de seguridad) se hace igual, con su propio merge: no cambia el formato de `puntos-v2` ni de `puntos-v1`, así que la versión anterior lee el mismo histórico, importado o no.
 
 ### Decisión de diseño
 
@@ -92,9 +115,11 @@ src/                  ← la app (lo que se publica y lo que empaqueta el APK)
   index.html
   css/styles.css
   js/calc.js          ← fórmula y estado del día (lógica pura, con tests)
-  js/historico.js     ← histórico de 92 días, migración, poda, calendario y productos (lógica pura, con tests)
+  js/historico.js     ← histórico de 92 días, migración, poda, calendario, productos y recientes (lógica pura, con tests)
   js/grafica.js       ← geometría de la gráfica SVG (lógica pura, con tests)
   js/vista-historial.js ← vistas Historial y Productos
+  js/copia.js         ← exportar, leer, sustituir y deshacer la copia de seguridad (lógica pura, con tests)
+  js/vista-copia.js   ← tarjeta «Copia de seguridad» (PWA y APK)
   js/label-parser.js  ← extrae los 4 valores del texto OCR y detecta el idioma (con tests)
   js/idiomas.js       ← idiomas OCR disponibles y su selección (con tests)
   js/preprocesado.js  ← escala y binarización de la foto antes del OCR (con tests)
