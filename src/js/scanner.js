@@ -6,8 +6,10 @@ import {
   LADO_MAX_A, LADO_MAX_B, factorEscala, aGrises, umbralOtsu, binarizar, binarizarAdaptativo, volcarGris,
 } from './preprocesado.js';
 
-// Si cambia la versión, cambia también CACHE_OCR en sw.js.
+// Si cambia la versión, cambia también TESSERACT_SRI, la CSP de index.html y CACHE_OCR/OCR_URL en sw.js.
 const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+// SRI de tesseract.min.js 5.1.1 (sha384 del fichero del CDN, idéntico al del paquete npm).
+const TESSERACT_SRI = 'sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F';
 // Solo texto: sin hOCR, TSV ni bloques, que el parser no usa y cuestan tiempo.
 const SALIDA = { text: true, blocks: false, hocr: false, tsv: false };
 
@@ -20,11 +22,12 @@ let alProgreso = () => {};
 const sinRed = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 const comoOffline = (e, mensaje) => (sinRed() ? Object.assign(new Error(mensaje), { code: 'offline', cause: e }) : e);
 
-function cargarScript(src) {
+function cargarScript(src, integrity) {
   if (window.Tesseract) return Promise.resolve();
   return new Promise((ok, ko) => {
     const s = document.createElement('script');
     s.src = src; s.async = true;
+    s.integrity = integrity; s.crossOrigin = 'anonymous';
     s.onload = ok;
     s.onerror = () => ko(Object.assign(new Error('No se pudo descargar el lector'), { code: 'offline' }));
     document.head.append(s);
@@ -33,7 +36,7 @@ function cargarScript(src) {
 
 /** Crea el worker con el idioma base (mismo coste que antes para quien solo usa español). */
 async function crearWorker() {
-  await cargarScript(TESSERACT_URL);
+  await cargarScript(TESSERACT_URL, TESSERACT_SRI);
   let pendiente = true;
   try {
     // tesseract.js 5.1.1 no rechaza createWorker si falla la descarga de un idioma: avisa por

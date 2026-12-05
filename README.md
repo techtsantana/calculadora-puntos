@@ -90,9 +90,17 @@ Histórico en `puntos-v2` con espejo de hoy en `puntos-v1` y copia única de res
 - **Primera pasada**: la foto se escala a lado máximo 1600 px (las de lado menor de 1000 px se amplían como mucho ×2), se pasa a gris y se binariza con umbral de Otsu. Solo se pide texto al OCR (sin hOCR, TSV ni bloques).
 - **Segunda pasada**: si la primera no da los 4 valores (`necesitaSegundaPasada`, `src/js/label-parser.js`), se relee con lado máximo 2000 px y umbral adaptativo (Bradley-Roth, útil con sombras) y se combinan los dos resultados con `combinar`. Esa lectura incompleta tarda más, porque hace dos reconocimientos. Preprocesado puro y con tests en `src/js/preprocesado.js` (`tests/preprocesado.test.js`).
 - **Tiempo en el aviso**: el aviso tras leer añade «en N,N s», medido desde que la app recibe la foto hasta que pinta el resultado (no incluye el tiempo en la cámara).
-- **Sin conexión tras actualizar**: el service worker (`src/sw.js`) guarda el motor OCR y los idiomas en una caché propia, `ocr-tesseract-5.1.1`, que no se borra al cambiar `VERSION` en cada despliegue; lo que hubiera en la caché vieja `puntos-*` se copia a ella al activarse. Si se cambia la versión de tesseract.js en `scanner.js` (`TESSERACT_URL`), hay que cambiar también `CACHE_OCR` y la expresión `OCR_URL` de `sw.js`. El service worker solo se registra en la web, no en el APK: el offline del OCR en el APK no está verificado.
+- **Sin conexión tras actualizar**: el service worker (`src/sw.js`) guarda el motor OCR y los idiomas en una caché propia, `ocr-tesseract-5.1.1`, que no se borra al cambiar `VERSION` en cada despliegue; lo que hubiera en la caché vieja `puntos-*` se copia a ella al activarse. Si se cambia la versión de tesseract.js, ver «Seguridad de la página» (hay más sitios que tocar). El service worker solo se registra en la web, no en el APK: el offline del OCR en el APK no está verificado.
 - **Limitación conocida**: si falla la descarga del **español** al crear el worker (primer uso con la red cortada a medias), tesseract.js 5.1.1 no devuelve el worker y no se puede terminar; queda sin usar hasta recargar la página. Con un idioma extra sí se termina y el siguiente intento crea otro.
 - **No verificado**: tiempos en un móvil real y funcionamiento en el WebView del APK.
+
+### Seguridad de la página
+
+- **Qué protege**: `src/index.html` lleva una CSP en `<meta>` con las fuentes por ruta exacta (solo las tres rutas de tesseract de jsDelivr, nunca el host entero), y `tesseract.min.js` se carga con SRI (`TESSERACT_SRI` en `src/js/scanner.js`) y `crossorigin`. `worker.min.js` y el núcleo WASM no tienen integridad (los carga `importScripts`). La CSP por rutas es defensa en profundidad, no una frontera. Decisión y alternativas: [ADR-0003](docs/adr/0003-csp-y-sri-para-tesseract-desde-jsdelivr.md).
+- **Requisito**: Chrome o WebView ≥ 97 (`'wasm-unsafe-eval'`). En uno anterior el escáner se queda en «Preparando el lector…» sin error visible.
+- **Subir la versión de tesseract.js**: cambiar a la vez `TESSERACT_URL` y `TESSERACT_SRI` (`src/js/scanner.js`), las tres rutas de la CSP (`src/index.html`) y `CACHE_OCR` y `OCR_URL` (`src/sw.js`). El hash: `curl -s <TESSERACT_URL> | openssl dgst -sha384 -binary | openssl base64 -A`, con prefijo `sha384-`. `npm test` (`tests/csp.test.js`) detecta si la versión o la CSP no cuadran.
+- **Si la caché del OCR está alterada**: el SRI la rechaza y el primer escaneo falla una vez con «Necesitas internet…»; el service worker la sustituye en la revalidación y el siguiente funciona.
+- **No verificado**: el APK en un móvil real y la CSP dentro del WebView de Capacitor.
 
 ### Banco de tiempos (`scripts/bench-ocr.mjs`)
 
