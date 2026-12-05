@@ -182,9 +182,10 @@ Nada de esto se pega en un chat, una issue ni un PR. La clave nunca entra al rep
 1. **Exporta antes una copia de tus datos** del APK instalado (*Historial → Copia de seguridad → Exportar copia*). El APK firmado lleva otra firma que el *debug*: hay que **desinstalar el APK debug** antes de instalarlo, y eso borra el histórico del APK. Después, *Importar copia*.
 2. **Crea la clave**, fuera del repo, con `keytool` (el de cualquier JDK/JRE). Alias exactamente `calculadora-puntos` (va escrito en el workflow); formato PKCS12; contraseña escrita por ti cuando la pida, no en la orden:
    ```powershell
-   keytool -genkeypair -v -storetype PKCS12 -keystore <ruta-fuera-del-repo>\calculadora-puntos-release.p12 `
+   keytool -genkeypair -v -storetype PKCS12 -keystore "<ruta-fuera-del-repo>\calculadora-puntos-release.p12" `
      -alias calculadora-puntos -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Calculadora de Puntos"
    ```
+   Si `keytool` no está en el `PATH`: `& "<carpeta del JDK/JRE>in\keytool.exe" -genkeypair …` con los mismos argumentos.
    El `-dname` acaba dentro de cada APK público: sin tu nombre ni tu correo. Si pide una contraseña de clave distinta, Intro (en PKCS12 es la del almacén).
 3. **Guarda la clave y la contraseña** en un gestor de contraseñas y en una copia fuera del equipo. Si se pierden, ninguna versión futura podrá actualizar la instalada.
 4. **Crea el Environment `firma-apk`**: tú como revisor obligatorio y una sola regla de despliegue, de tipo *tag*, `v*`.
@@ -194,6 +195,11 @@ Nada de esto se pega en un chat, una issue ni un PR. La clave nunca entra al rep
    "{`"reviewers`":[{`"type`":`"User`",`"id`":$yo}],`"prevent_self_review`":false,`"deployment_branch_policy`":{`"protected_branches`":false,`"custom_branch_policies`":true}}" |
      gh api -X PUT "repos/$R/environments/firma-apk" --input -
    gh api -X POST "repos/$R/environments/firma-apk/deployment-branch-policies" -f name='v*' -f type=tag
+   ```
+   Comprobación: debe salir tu usuario como revisor y una sola política `{name: v*, type: tag}`:
+   ```powershell
+   gh api "repos/$R/environments/firma-apk" --jq '{revisores: [.protection_rules[]? | .reviewers[]? | .reviewer.login], politica: .deployment_branch_policy}'
+   gh api "repos/$R/environments/firma-apk/deployment-branch-policies" --jq '.branch_policies[] | {name, type}'
    ```
    Por la web: *Settings → Environments → New environment* → *Required reviewers* → *Deployment branches and tags: Selected* → regla de tipo **Tag**, `v*`.
 5. **Sube los dos secretos al Environment** (no al repo), sin `--body`, para que no queden en el historial:
@@ -206,14 +212,22 @@ Nada de esto se pega en un chat, una issue ni un PR. La clave nunca entra al rep
    PowerShell 5.1 añade un salto de línea al base64; el workflow lo quita.
 
 ### Cada versión
-1. Comprueba que el commit que vas a etiquetar está en `main` y empuja solo ese tag:
+1. Comprueba que el commit que vas a etiquetar está en `main`:
    ```powershell
    git fetch origin
-   git merge-base --is-ancestor HEAD origin/main && echo "en main"
+   git merge-base --is-ancestor HEAD origin/main; if ($LASTEXITCODE -eq 0) { 'en main' } else { 'NO está en main: no etiquetes' }
+   ```
+   Solo si salió «en main», etiqueta y empuja solo ese tag:
+   ```powershell
    git tag v1.1.0
    git push origin v1.1.0
    ```
-2. En *Actions*, `firmar` queda esperando. **Antes de *Review deployments → firma-apk → Approve*, comprueba que el commit del tag está en `main`**: la política del Environment admite cualquier tag `v*`, también sobre un commit sin revisar, y la única barrera es tu aprobación. Con el tag ya empujado: `git merge-base --is-ancestor <tag> origin/main` (sin salida y código 0 = está en `main`).
+2. En *Actions*, `firmar` queda esperando. **Antes de *Review deployments → firma-apk → Approve*, comprueba que el commit del tag está en `main`**: la política del Environment admite cualquier tag `v*`, también sobre un commit sin revisar, y la única barrera es tu aprobación. Con el tag ya empujado:
+   ```powershell
+   git fetch origin
+   git merge-base --is-ancestor <tag> origin/main; if ($LASTEXITCODE -eq 0) { 'en main' } else { 'NO está en main: rechaza el despliegue' }
+   ```
+   (El código de salida 0 es «está en `main`»; se ve en `$LASTEXITCODE`.) Para el borrado de una prueba define antes `$R = '<dueño>/<repo>'`.
 3. Cuando termine sale una Release **en borrador** con `calculadora-puntos.apk`. Revisa el APK, instálalo y publícala tú (*Edit → Publish release*). Si era una prueba: `gh release delete <tag> --cleanup-tag --repo $R`.
 
 Sin los secretos en el Environment, `firmar` falla con un error explícito y no se crea Release.
@@ -225,7 +239,7 @@ Sin los secretos en el Environment, `firmar` falla con un error explícito y no 
 | tag `v*` | `apk` (sin firmar) → `firmar` (espera aprobación) → `release` (borrador) |
 
 ### No verificado
-La ruta firmada no se ha ejecutado nunca: falta el primer tag con la clave y la aprobación. Sigue sin comprobar, entre otras cosas, que el JDK del runner sirva para `apksigner` sin `setup-java`, la política del Environment y que el APK firmado se instale en un móvil. Sí se ejecutó `workflow_dispatch` en la rama de la tarea: compila el debug con `npm ci` y omite `firmar` y `release`.
+`assembleRelease` y la ruta `app-release-unsigned.apk` del job `apk` no se han ejecutado nunca (solo `assembleDebug`). La ruta firmada tampoco: falta el primer tag con la clave y la aprobación. Sigue sin comprobar, entre otras cosas, que el JDK del runner sirva para `apksigner` sin `setup-java`, la política del Environment y que el APK firmado se instale en un móvil. Sí se ejecutó `workflow_dispatch` en la rama de la tarea: compila el debug con `npm ci` y omite `firmar` y `release`.
 
 ## Puesta en marcha en GitHub (una vez)
 
