@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { puntos } from '../src/js/calc.js';
+import { puntos, META_MAX } from '../src/js/calc.js';
 import {
   CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO, DIAS_HISTORICO,
   sumarDias, crearItem, cargarHistorico, serializar, podar, fusionarV1,
@@ -166,6 +166,31 @@ test('saneado: lista blanca', () => {
   const r2 = cargarHistorico('{"v":2,"meta":20,"dias":{"__proto__":{"meta":1,"items":[]}}}', null, HOY);
   assert.deepEqual(Object.keys(r2.st.dias), []);
   assert.equal({}.items, undefined);
+});
+
+test('metaValida: tope META_MAX', () => {
+  assert.equal(META_MAX, 999);
+  // meta general enorme (S9) → la de por defecto
+  const r = cargarHistorico(JSON.stringify({ v: 2, meta: Number.MAX_VALUE, dias: {} }), null, HOY);
+  assert.equal(r.st.meta, 33);
+  // día con meta 1000 → la meta general
+  const ok = nuevo('Producto A');
+  const r2 = cargarHistorico(JSON.stringify({ v: 2, meta: 30, dias: { [HOY]: { meta: 1000, items: [ok] }, '2026-11-14': { meta: 999, items: [ok] } } }), null, HOY);
+  assert.equal(r2.st.meta, 30);
+  assert.equal(r2.st.dias[HOY].meta, 30);
+  assert.equal(r2.st.dias['2026-11-14'].meta, 999);
+  // v1 con meta enorme
+  const r3 = cargarHistorico(null, JSON.stringify({ dia: HOY, items: [legacy('A', 1)], meta: 1e308 }), HOY);
+  assert.equal(r3.st.meta, 33);
+  // ponerMeta: 1000 no cambia nada, 999 sí
+  const st = anadirItem(st0({}, 30), HOY, ok);
+  const s1000 = ponerMeta(st, 1000, HOY);
+  assert.equal(s1000.meta, 30);
+  assert.equal(s1000.dias[HOY].meta, 30);
+  assert.equal(ponerMeta(st, Number.MAX_VALUE, HOY).meta, 30);
+  const s999 = ponerMeta(st, 999, HOY);
+  assert.equal(s999.meta, 999);
+  assert.equal(s999.dias[HOY].meta, 999);
 });
 
 test('saneado: los items de v1 pasan por la misma lista blanca', () => {

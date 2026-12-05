@@ -2,7 +2,7 @@
 // Lógica pura, sin DOM ni localStorage, para poder testearla. Todo lo leído del almacenamiento
 // se trata como no fiable: pasa por una lista blanca y lo inválido se descarta, no se corrige.
 
-import { puntos, parseNum, totalDia, hoyLocal, META_POR_DEFECTO } from './calc.js';
+import { puntos, parseNum, totalDia, hoyLocal, META_POR_DEFECTO, META_MAX } from './calc.js';
 
 export const CLAVE_HISTORICO = 'puntos-v2';
 export const CLAVE_V1 = 'puntos-v1';
@@ -29,7 +29,7 @@ export const DIAS_HISTORICO = 92;
 /**
  * @typedef {Object} Historico
  * @property {2} v
- * @property {number} meta                 objetivo actual (>0, entero)
+ * @property {number} meta                 objetivo actual (entero entre 1 y META_MAX)
  * @property {Object<string, Dia>} dias    claves 'AAAA-MM-DD'; solo días con items. Objeto sin prototipo
  * @property {string} [espejoV1]           último string escrito en CLAVE_V1 (solo en el JSON guardado)
  */
@@ -39,7 +39,7 @@ const NUTRIENTES = ['kcal', 'sat', 'azu', 'pro'];
 const round2 = x => Math.round(x * 100) / 100;
 const esObjeto = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const numero0 = x => typeof x === 'number' && Number.isFinite(x) && x >= 0;
-const metaValida = m => (Number.isInteger(m) && m > 0 ? m : null);
+const metaValida = m => (Number.isInteger(m) && m > 0 && m <= META_MAX ? m : null);
 
 /** 'AAAA-MM-DD' que existe en el calendario (ida y vuelta con Date: '2026-02-30' o '2026-13-99' no pasan). */
 function diaValido(s) {

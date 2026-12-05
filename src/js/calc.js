@@ -2,6 +2,7 @@
 
 export const COEF = Object.freeze({ kcal: 0.0305, sat: 0.275, azu: 0.12, pro: 0.098 });
 export const META_POR_DEFECTO = 33;
+export const META_MAX = 999;   // objetivo diario máximo admitido (formulario, saneado, importación)
 
 /** Convierte "1,5", "1.5", 1.5 → 1.5. Negativos, vacíos o basura → 0. */
 export function parseNum(v) {

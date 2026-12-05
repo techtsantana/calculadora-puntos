@@ -1,4 +1,4 @@
-import { puntos, parseNum, tieneValores, totalDia, hoyLocal } from './calc.js';
+import { puntos, parseNum, tieneValores, totalDia, hoyLocal, META_MAX } from './calc.js';
 import { IDIOMA_BASE, CLAVE_IDIOMAS, IDIOMAS_OCR, normalizarIdiomas, nombreIdioma } from './idiomas.js';
 import {
   CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO,
@@ -130,7 +130,8 @@ $('reset').onclick = () => {
 $('editGoal').onclick = () => { $('goalBox').classList.toggle('on'); $('goalIn').value = st.meta; $('goalIn').focus(); };
 $('goalOk').onclick = () => {
   const v = Math.round(parseNum($('goalIn').value));
-  if (v > 0) { st = ponerMeta(st, v, hoyLocal()); guardar(); pintarDia(); }
+  if (v >= 1 && v <= META_MAX) { st = ponerMeta(st, v, hoyLocal()); guardar(); pintarDia(); }
+  else if ($('goalIn').value.trim()) { aviso('El objetivo tiene que estar entre 1 y ' + META_MAX + '.', 'err'); return; }
   $('goalBox').classList.remove('on');
 };
 
