@@ -1,9 +1,10 @@
 // Escáner de etiquetas con OCR en el propio dispositivo (Tesseract.js).
 // No envía la foto a ningún servidor; solo descarga el motor y cada idioma la primera vez.
-import { parseEtiqueta, combinar, necesitaSegundaPasada } from './label-parser.js';
+import { parseEtiqueta, completar, necesitaSegundaPasada } from './label-parser.js';
 import { IDIOMA_BASE, normalizarIdiomas } from './idiomas.js';
 import {
   LADO_MAX_A, LADO_MAX_B, factorEscala, aGrises, umbralOtsu, binarizar, binarizarAdaptativo, volcarGris,
+  franjasHorizontales,
 } from './preprocesado.js';
 
 // Si cambia la versión, cambia también TESSERACT_SRI, la CSP de index.html y CACHE_OCR/OCR_URL en sw.js.
@@ -127,7 +128,8 @@ const pasadaB = (g, w, h) => binarizarAdaptativo(g, w, h);
 
 /**
  * Lee la etiqueta: pasada A (Otsu, lado ≤ 1600) y, si faltan valores, pasada B (umbral adaptativo,
- * lado ≤ 2000) combinando las dos lecturas. La foto se prepara mientras termina de cargar el motor.
+ * lado ≤ 2000) en 2 franjas solapadas; A manda y B completa (completar). La foto se prepara mientras
+ * termina de cargar el motor.
  * @param {File} file
  * @param {(texto:string)=>void} onEstado
  * @param {string[]} idiomas Códigos OCR (p. ej. ['spa','eng']); se filtran con normalizarIdiomas.
@@ -147,7 +149,12 @@ export async function leerEtiqueta(file, onEstado = () => {}, idiomas = [IDIOMA_
     const vA = parseEtiqueta(textoA);
     if (!necesitaSegundaPasada(vA)) return { valores: vA, texto: textoA, pasadas: 1 };
     onEstado('Repasando la foto para completar valores…');
-    const textoB = (await w.recognize(lienzo(img, LADO_MAX_B, pasadaB), {}, SALIDA)).data.text;
-    return { valores: combinar(vA, parseEtiqueta(textoB)), texto: `${textoA}\n---\n${textoB}`, pasadas: 2 };
+    const canvasB = lienzo(img, LADO_MAX_B, pasadaB);
+    const trozos = [];
+    for (const rectangle of franjasHorizontales(canvasB.width, canvasB.height)) {
+      trozos.push((await w.recognize(canvasB, { rectangle }, SALIDA)).data.text);
+    }
+    const textoB = trozos.join('\n');
+    return { valores: completar(textoA, textoB), texto: `${textoA}\n---\n${textoB}`, pasadas: 2 };
   } finally { liberar(); }
 }

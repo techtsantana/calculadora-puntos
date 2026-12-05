@@ -4,6 +4,8 @@
 export const LADO_MAX_A = 1600;   // pasada A
 export const LADO_MAX_B = 2000;   // pasada B
 export const LADO_MIN = 1000;     // por debajo se amplía (como mucho ×2)
+export const FRANJAS_B = 2;       // la pasada B lee la imagen en franjas horizontales…
+export const ALTO_FRANJA_B = 0.6; // …de este alto (fracción de la imagen): 2 × 0,6 → 20 % de solape
 
 /**
  * Factor de escala: lado mayor L > ladoMax → ladoMax/L; L < ladoMin → min(2, ladoMin/L); si no, 1.
@@ -15,6 +17,25 @@ export function factorEscala(ancho, alto, ladoMax, ladoMin = LADO_MIN) {
   if (L > ladoMax) return ladoMax / L;
   if (L < ladoMin) return Math.min(2, ladoMin / L);
   return 1;
+}
+
+/**
+ * n franjas horizontales de alto h = round(fraccion·alto), la primera arriba y la última abajo, repartidas
+ * a pasos iguales: top = round(i·(alto − h)/(n − 1)). Se solapan si n·fraccion > 1. Son rectángulos
+ * para la opción `rectangle` de Tesseract: así lee por trozos sin crear canvas nuevos.
+ * Ancho o alto no finitos o ≤ 0 → []. n no entero o < 2, o fraccion fuera de (0, 1) → la imagen entera.
+ * @returns {Array<{left:number, top:number, width:number, height:number}>}
+ */
+export function franjasHorizontales(ancho, alto, n = FRANJAS_B, fraccion = ALTO_FRANJA_B) {
+  if (!Number.isFinite(ancho) || !Number.isFinite(alto) || ancho <= 0 || alto <= 0) return [];
+  if (!Number.isInteger(n) || n < 2 || !(fraccion > 0 && fraccion < 1)) return [{ left: 0, top: 0, width: ancho, height: alto }];
+  const h = Math.round(fraccion * alto);
+  const franjas = [];
+  for (let i = 0; i < n; i++) {
+    const top = Math.round((i * (alto - h)) / (n - 1));
+    franjas.push({ left: 0, top, width: ancho, height: Math.min(alto - top, h) });
+  }
+  return franjas;
 }
 
 /** RGBA (longitud 4n) → gris (longitud n), g = round(0.299 R + 0.587 G + 0.114 B). Ignora el alfa. */

@@ -11,7 +11,9 @@ const raiz = alts => new RegExp(`(?<![${LETRA}])(?:${alts})[${LETRA}]*`, 'i');
 export const CLAVES = {
   sat: raiz('satur|ges[äa]e?ttigt|verzadigd'),
   azu: raiz('az[uú]car|a[cç][uú]car|sugar|sucre|zucker|zucch|suiker'),
-  pro: raiz('prot[eé][iíï]n|eiwei|eiwit'),
+  // Tolera lo que el OCR hace con la palabra sobre franja negra: «Pr0teínas», «Prote1nas»,
+  // «Protelnas», «Proteimas», «Proteías». «Proteger» o «Protector» no casan.
+  pro: raiz('pr[o0]t[eé][iíïl1|]?[nm]|eiwei|eiwit'),
   energia: raiz('energ|brennwert|valor energ|valeur [eé]nerg|valore energ'),
 };
 
@@ -34,6 +36,8 @@ function limpiar(texto) {
     .replace(/\r/g, '')
     // errores típicos del OCR dentro de cifras: O→0, l/I→1 cuando van pegados a dígitos
     .replace(/(?<=\d)[oO]+(?=[\d\s,.gk]|$)/gm, m => '0'.repeat(m.length))
+    // una o suelta delante de una cifra es un 0: «o7g» → «07g» (la coma la recupera numerosTras)
+    .replace(/(?<![a-zà-ÿ\d])[oO](?=\d)/gi, '0')
     .replace(/(?<=\d[.,]?)[lI](?=\d)/g, '1')
     .replace(/k\s?ca[l1I|]\b/gi, 'kcal')
     .replace(/[<≤]\s*(?=\d)/g, '');
@@ -42,7 +46,8 @@ function limpiar(texto) {
 /**
  * Números de la línea a partir de idx. Con gramos=true corrige el fallo típico de Tesseract
  * que lee " g" como un "9" pegado ("22 g" → "229", "4,5 g" → "4,59"): si en la línea no aparece
- * ninguna unidad "g", se quita el 9 final.
+ * ninguna unidad "g", se quita el 9 final. Con gramos=true, además, un número que empieza por 0
+ * sin coma la ha perdido: "07" → 0,7, "02g" → 0,2 (sobre franja negra el OCR se come la coma).
  */
 function numerosTras(linea, idx, gramos = false) {
   const trozo = linea.slice(idx);
@@ -51,6 +56,7 @@ function numerosTras(linea, idx, gramos = false) {
   return ms.map(m => {
     let s = m[1];
     if (sinUnidades && s.length > 1 && s.endsWith('9')) s = s.slice(0, -1).replace(/[.,]$/, '');
+    if (gramos && /^0\d+$/.test(s)) s = '0.' + s.slice(1);
     return { v: toNum(s), hueco: trozo.slice(0, m.index) };
   });
 }
@@ -62,7 +68,8 @@ const huecoCorto = h => h.replace(/\(g\)|\bg\b|[^a-zà-ÿ]/gi, '').length <= 12;
 /**
  * Busca el valor de una palabra clave en tres pasadas, de más a menos fiable:
  * 1) número en la misma línea y pegado a la palabra; 2) cualquier número en la misma línea
- * (salvo líneas con %, típicas de ingredientes); 3) primer número de la línea siguiente.
+ * (salvo líneas con %, típicas de ingredientes); 3) primer número de la línea siguiente, solo si
+ * no lleva letras delante (en "Z a7al”— 18]" el 7 es basura del OCR, no el valor de la fila).
  */
 function valorDe(lineas, re, gramos = false) {
   const hits = [];
@@ -71,7 +78,7 @@ function valorDe(lineas, re, gramos = false) {
   for (const h of hits) if (h.nums.length && !lineas[h.i].includes('%')) return h.nums[0].v;
   for (const h of hits) {
     const sig = lineas[h.i + 1] && numerosTras(lineas[h.i + 1], 0, gramos);
-    if (sig && sig.length) return sig[0].v;
+    if (sig && sig.length && !/[a-zà-ÿ]/i.test(sig[0].hueco)) return sig[0].v;
   }
   return null;
 }
@@ -99,30 +106,61 @@ export function detectarIdioma(texto) {
 }
 
 /**
+ * Valores crudos de la etiqueta, sin redondear.
+ * @param {string} texto Texto reconocido por OCR.
+ * @returns {{kcal:number|null, sat:number|null, azu:number|null, pro:number|null}} null = no encontrado.
+ */
+export function leerValores(texto) {
+  const t = limpiar(texto);
+  const lineas = t.split('\n').map(l => l.trim()).filter(Boolean);
+  return {
+    kcal: kcalDe(t, lineas),
+    sat: valorDe(lineas, CLAVES.sat, true),
+    azu: valorDe(lineas, CLAVES.azu, true),
+    pro: valorDe(lineas, CLAVES.pro, true),
+  };
+}
+
+const CAMPOS = ['kcal', 'sat', 'azu', 'pro'];
+const redondear = v => (v === null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
+
+/**
  * @param {string} texto Texto reconocido por OCR.
  * @returns {{kcal:number, sat:number, azu:number, pro:number, encontrados:number, idioma:string|null} | null}
  */
 export function parseEtiqueta(texto) {
-  const t = limpiar(texto);
-  const lineas = t.split('\n').map(l => l.trim()).filter(Boolean);
-  const kcal = kcalDe(t, lineas);
-  const sat = valorDe(lineas, CLAVES.sat, true);
-  const azu = valorDe(lineas, CLAVES.azu, true);
-  const pro = valorDe(lineas, CLAVES.pro, true);
-  const encontrados = [kcal, sat, azu, pro].filter(v => v !== null).length;
+  const v = leerValores(texto);
+  const encontrados = CAMPOS.filter(k => v[k] !== null).length;
   if (!encontrados) return null;
-  const r = v => (v === null || !Number.isFinite(v) ? 0 : Math.round(v * 10) / 10);
-  return { kcal: r(kcal), sat: r(sat), azu: r(azu), pro: r(pro), encontrados, idioma: detectarIdioma(t) };
+  const r = k => redondear(v[k]) ?? 0;
+  return { kcal: r('kcal'), sat: r('sat'), azu: r('azu'), pro: r('pro'), encontrados, idioma: detectarIdioma(limpiar(texto)) };
 }
 
-/** Combina dos lecturas quedándose, campo a campo, con el valor que sí se encontró. */
-export function combinar(a, b) {
-  if (!a) return b; if (!b) return a;
-  if (b.encontrados > a.encontrados) [a, b] = [b, a];
-  const r = { ...a };
-  for (const k of ['kcal', 'sat', 'azu', 'pro']) if (!r[k] && b[k]) r[k] = b[k];
-  r.encontrados = Math.max(a.encontrados, ['kcal', 'sat', 'azu', 'pro'].filter(k => r[k] > 0).length);
-  return r;
+/** kcal por gramo de cada nutriente, para descartar lecturas imposibles. */
+export const ENERGIA_POR_GRAMO = { sat: 9, azu: 4, pro: 4 };
+
+/**
+ * Une la pasada A y la pasada B. Manda A: lo que A encontró se queda, aunque sea 0. B solo rellena
+ * los campos que A no encontró, y sat/azu/pro de B se descartan si no son plausibles (más de 100 g,
+ * o más energía que el total de kcal + 2).
+ * @param {string} textoA Texto OCR de la pasada A.
+ * @param {string} textoB Texto OCR de la pasada B.
+ * @returns {ReturnType<typeof parseEtiqueta>} Misma forma que parseEtiqueta; null si no hay ningún valor.
+ */
+export function completar(textoA, textoB) {
+  const a = leerValores(textoA), b = leerValores(textoB), r = {};
+  for (const k of CAMPOS) r[k] = redondear(a[k]) ?? redondear(b[k]);
+  const kcal = r.kcal ?? 0;
+  for (const k of ['sat', 'azu', 'pro']) {
+    if (redondear(a[k]) !== null || r[k] === null) continue;
+    if (r[k] > 100 || (kcal > 0 && ENERGIA_POR_GRAMO[k] * r[k] > kcal + 2)) r[k] = null;
+  }
+  const encontrados = CAMPOS.filter(k => r[k] !== null).length;
+  if (!encontrados) return null;
+  return {
+    kcal: r.kcal ?? 0, sat: r.sat ?? 0, azu: r.azu ?? 0, pro: r.pro ?? 0,
+    encontrados, idioma: detectarIdioma(textoA) ?? detectarIdioma(textoB),
+  };
 }
 
 /** true si hace falta una segunda lectura con otro preprocesado: no hay tabla o faltan valores. */
