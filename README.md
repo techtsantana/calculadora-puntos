@@ -185,7 +185,7 @@ Nada de esto se pega en un chat, una issue ni un PR. La clave nunca entra al rep
    keytool -genkeypair -v -storetype PKCS12 -keystore "<ruta-fuera-del-repo>\calculadora-puntos-release.p12" `
      -alias calculadora-puntos -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Calculadora de Puntos"
    ```
-   Si `keytool` no está en el `PATH`: `& "<carpeta del JDK/JRE>in\keytool.exe" -genkeypair …` con los mismos argumentos.
+   Si `keytool` no está en el `PATH`: `& "<carpeta del JDK/JRE>\bin\keytool.exe" -genkeypair …` con los mismos argumentos.
    El `-dname` acaba dentro de cada APK público: sin tu nombre ni tu correo. Si pide una contraseña de clave distinta, Intro (en PKCS12 es la del almacén).
 3. **Guarda la clave y la contraseña** en un gestor de contraseñas y en una copia fuera del equipo. Si se pierden, ninguna versión futura podrá actualizar la instalada.
 4. **Crea el Environment `firma-apk`**: tú como revisor obligatorio y una sola regla de despliegue, de tipo *tag*, `v*`.
