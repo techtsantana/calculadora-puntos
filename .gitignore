@@ -5,3 +5,7 @@ android/
 Thumbs.db
 # Copias de seguridad exportadas por la app (datos personales): nunca al repo
 calculadora-puntos-*.json
+# Claves de firma del APK: nunca al repo
+*.jks
+*.keystore
+*.p12
