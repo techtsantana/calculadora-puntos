@@ -1,8 +1,10 @@
 name: APK Android
 
 # Compila el APK en la nube (no hace falta Android Studio en tu PC).
-# - En cada push a main: APK descargable en la pestaña Actions → la ejecución → "Artifacts".
-# - Al crear una etiqueta v1.0.0, v1.1.0…: además se publica como Release en GitHub.
+# - En cada push a main (o ejecución manual): APK *debug* descargable en la pestaña Actions →
+#   la ejecución → "Artifacts". No usa ningún secreto.
+# - Al crear una etiqueta v1.0.0, v1.1.0…: compila release sin firmar; el job `firmar` (Environment
+#   `firma-apk`, con aprobación de Tomás) lo firma y `release` crea una Release en borrador.
 on:
   push:
     branches: [main]
@@ -10,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   apk:
@@ -31,7 +33,7 @@ jobs:
           java-version: 17
 
       - name: Dependencias de Capacitor
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Generar proyecto Android
         run: |
@@ -60,17 +62,81 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-          mv app/build/outputs/apk/debug/app-debug.apk ../calculadora-puntos.apk
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            ./gradlew assembleRelease --no-daemon
+            mv app/build/outputs/apk/release/app-release-unsigned.apk ../calculadora-puntos-sin-firmar.apk
+          else
+            ./gradlew assembleDebug --no-daemon
+            mv app/build/outputs/apk/debug/app-debug.apk ../calculadora-puntos-debug.apk
+          fi
 
-      - uses: actions/upload-artifact@v4
+      - name: Subir APK debug
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculadora-puntos-debug-apk
+          path: calculadora-puntos-debug.apk
+
+      - name: Subir APK release sin firmar
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculadora-puntos-sin-firmar
+          path: calculadora-puntos-sin-firmar.apk
+
+  # Firma en un job aparte: sin checkout ni código de npm/Gradle, y con los secretos del Environment
+  # `firma-apk` (solo tags v*, aprobación obligatoria de Tomás). El alias es un literal, no un secreto.
+  firmar:
+    needs: apk
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: firma-apk
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: calculadora-puntos-sin-firmar
+          path: ${{ runner.temp }}/sin-firmar
+
+      - name: Firmar
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KS_B64:-}" ] || [ -z "${KS_PASS:-}" ]; then
+            echo "::error::Faltan ANDROID_KEYSTORE_BASE64 o ANDROID_KEYSTORE_PASSWORD en el Environment firma-apk: no se firma ni se publica nada."
+            exit 1
+          fi
+          command -v java >/dev/null || { echo "::error::El runner no trae Java para apksigner."; exit 1; }
+          KS="$RUNNER_TEMP/release.p12"
+          trap 'rm -f "$KS"' EXIT
+          printf '%s' "$KS_B64" | /usr/bin/tr -d '\r\n' | /usr/bin/base64 -d > "$KS"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/zipalign" -p -f 4 "$RUNNER_TEMP/sin-firmar/calculadora-puntos-sin-firmar.apk" "$RUNNER_TEMP/alineado.apk"
+          "$BT/apksigner" sign --ks "$KS" --ks-pass env:KS_PASS --key-pass env:KS_PASS \
+            --ks-key-alias calculadora-puntos --out "$RUNNER_TEMP/calculadora-puntos.apk" "$RUNNER_TEMP/alineado.apk"
+          "$BT/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/calculadora-puntos.apk"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: calculadora-puntos-apk
-          path: calculadora-puntos.apk
+          path: ${{ runner.temp }}/calculadora-puntos.apk
 
-      - name: Publicar Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+  # Único job con escritura: crea la Release en borrador; la publica Tomás.
+  release:
+    needs: firmar
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          files: calculadora-puntos.apk
+          name: calculadora-puntos-apk
+          path: ${{ runner.temp }}/apk
+
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          files: ${{ runner.temp }}/apk/calculadora-puntos.apk
           generate_release_notes: true
+          draft: true
