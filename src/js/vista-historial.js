@@ -191,7 +191,7 @@ export function montarVistas({ estado, hoy }) {
     if (sinDetalle) dl.after(el('p', 'nota', 'Las medias de kcal y azúcares no cuentan ' + sinDetalle + (sinDetalle === 1 ? ' día' : ' días') + ' con alimentos anteriores a esta versión.'));
   }
 
-  /** Lista de productos (solo consulta: recargar uno es de «Recientes», #4). */
+  /** Lista de productos (solo consulta: para recargar uno en el formulario está «Recientes», en Hoy). */
   function pintarProductos(st) {
     const lista = productos(st);
     $('prodTit').textContent = 'Productos de los últimos 3 meses (' + lista.length + ')';

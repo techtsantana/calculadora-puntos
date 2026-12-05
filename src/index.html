@@ -99,6 +99,24 @@
     <p id="grafNota" class="nota">— — objetivo diario · barras rojas con ↑ en el calendario: por encima del objetivo</p>
     <dl id="resumen" class="resumen"></dl>
   </div>
+  <div class="card" id="copiaCard">
+    <h2 class="sub">Copia de seguridad</h2>
+    <p class="nota">Guarda tu histórico (últimos 3 meses) en un fichero para recuperarlo en otro móvil o pasarlo entre la web y la app. El fichero contiene tu histórico de alimentos: guárdalo en un sitio privado.</p>
+    <div class="row copia">
+      <button class="btn" id="expBtn" type="button">Exportar copia</button>
+      <button class="btn" id="impBtn" type="button">Importar copia</button>
+    </div>
+    <input type="file" id="impFile" hidden>
+    <div id="impConf" class="impconf" hidden>
+      <p id="impTxt"></p>
+      <div class="row">
+        <button class="btn main" id="impOk" type="button">Sustituir mi histórico</button>
+        <button class="btn" id="impNo" type="button">Cancelar</button>
+      </div>
+    </div>
+    <button class="link" id="deshacerImp" type="button" hidden>Deshacer la última importación</button>
+    <p class="hint" id="copiaHint" role="status"></p>
+  </div>
 </section>
 
 <section id="vistaProd" class="vista" aria-labelledby="prodTit" hidden>

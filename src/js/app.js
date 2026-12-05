@@ -1,11 +1,13 @@
 import { puntos, parseNum, tieneValores, totalDia, hoyLocal, META_MAX } from './calc.js';
 import { IDIOMA_BASE, CLAVE_IDIOMAS, IDIOMAS_OCR, normalizarIdiomas, nombreIdioma } from './idiomas.js';
 import {
-  CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO,
+  CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO, CLAVE_PREVIA,
   cargarHistorico, serializar, podar, crearItem, itemsDe, anadirItem, quitarItem, vaciarDia, ponerMeta,
   recientes, formularioDe,
 } from './historico.js';
 import { montarVistas } from './vista-historial.js';
+import { reemplazarHistorico, restaurarPrevia } from './copia.js';
+import { montarCopia } from './vista-copia.js';
 
 const $ = id => document.getElementById(id);
 const fmt = (n, d = 2) => n.toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -237,6 +239,27 @@ $('gal').onchange = alFoto;
 /* ---- Secciones (Hoy / Historial / Productos) por el hash de la URL ---- */
 const vistas = montarVistas({ estado: () => st, hoy: hoyLocal });
 
+/* ---- Copia de seguridad (tarjeta al final de Historial) ---- */
+// Reemplazar y deshacer escriben en localStorage con copia previa (copia.js); solo si va bien cambia st.
+function trasCambioDeHistorico() { pintarDia(); vistas.refrescar({ volverAHoy: false }); }
+const copia = montarCopia({
+  estado: () => st,
+  hoy: hoyLocal,
+  reemplazar: nuevo => {
+    let r;
+    try { r = reemplazarHistorico(localStorage, st, nuevo, hoyLocal()); } catch { return { ok: false, error: 'previa' }; }
+    if (r.ok) { st = nuevo; trasCambioDeHistorico(); }
+    return r;
+  },
+  deshacer: () => {
+    let r;
+    try { r = restaurarPrevia(localStorage, st, hoyLocal()); } catch { return { ok: false, error: 'sin-previa' }; }
+    if (r.ok) { st = r.st; trasCambioDeHistorico(); }
+    return r;
+  },
+  hayPrevia: () => leerCrudo(CLAVE_PREVIA) !== null,
+});
+
 // El hash solo se compara con la lista cerrada de secciones: nunca se usa como selector ni como HTML.
 function vistaDeHash(h) { return h === '#historial' ? 'hist' : h === '#productos' ? 'prod' : 'hoy'; }
 
@@ -249,6 +272,7 @@ function mostrarVista() {
     if (vista === v) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
   }
   if (v !== 'hoy') vistas.refrescar();
+  if (v === 'hist') copia.refrescar();
   return v;
 }
 window.addEventListener('hashchange', () => { mostrarVista(); window.scrollTo(0, 0); });
