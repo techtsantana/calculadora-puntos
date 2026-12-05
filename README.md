@@ -9,7 +9,7 @@ Fórmula (orientativa): `(kcal × 0,0305) + (saturadas × 0,275) + (azúcares ×
 | | Cómo se instala | Actualizaciones |
 |---|---|---|
 | **PWA** (recomendada) | Abre la web de GitHub Pages en Chrome → menú ⋮ → *Instalar aplicación* | Automáticas al abrirla |
-| **APK** | Descarga `calculadora-puntos.apk` desde *Releases* (o *Actions → Artifacts*) e instálalo permitiendo "orígenes desconocidos" | Instalando el APK nuevo |
+| **APK** | Descarga `calculadora-puntos.apk` desde *Releases* (firmado) e instálalo permitiendo "orígenes desconocidos". El APK de *Actions → Artifacts* de `main` es *debug* y no se instala encima del firmado (ver «Publicar una versión firmada») | Instalando el APK nuevo |
 
 Las dos funcionan sin conexión. El escáner necesita internet **la primera vez**, para descargar el motor OCR (tamaño no medido) y el idioma español (~2,1 MB), y otra vez la primera que actives un idioma nuevo. Después queda guardado (ver «Cómo lee el escáner»).
 
@@ -138,7 +138,7 @@ src/                  ← la app (lo que se publica y lo que empaqueta el APK)
 tests/                ← node --test
 .github/workflows/
   ci.yml              ← tests en cada push/PR + publica en GitHub Pages
-  android.yml         ← compila el APK en la nube; con etiqueta v* crea una Release
+  android.yml         ← compila el APK en la nube; con etiqueta v* lo firma (previa aprobación) y crea una Release en borrador
 scripts/
   serve.ps1           ← servidor local sin instalar nada
   bench-ocr.mjs       ← banco de tiempos y aciertos del escáner (ver «Banco de tiempos»)
@@ -156,9 +156,11 @@ cambio en rama ──► Pull Request ──► CI: tests ✔ ──► merge a 
                      GitHub Pages actualizada                    APK en Actions → Artifacts
                      (la PWA del móvil se actualiza sola)
                                                      │
-                              git tag v1.1.0 && git push --tags
+                              git tag v1.1.0 && git push origin v1.1.0
                                                      ▼
-                                        Release con el APK descargable
+                                  aprobación de Tomás (Environment firma-apk)
+                                                     ▼
+                                  Release en borrador con el APK firmado
 ```
 
 1. **Probar en local** (sin instalar nada):
@@ -167,8 +169,63 @@ cambio en rama ──► Pull Request ──► CI: tests ✔ ──► merge a 
    ```
    y abre http://localhost:8080. Con Node instalado: `npm test` y `npm run serve`.
 2. **Subir cambios**: rama → PR → los tests corren solos → merge a `main`.
-3. **Publicar**: al entrar en `main` se actualiza la web y se compila un APK de prueba.
-4. **Versión estable**: `git tag v1.1.0` + `git push --tags` crea una Release con el APK.
+3. **Publicar**: al entrar en `main` se actualiza la web y se compila un APK *debug* de prueba (artefacto `calculadora-puntos-debug-apk`, sin secretos).
+4. **Versión estable**: un tag `v*` compila el APK sin firmar, lo firma con la clave del Environment `firma-apk` (tras la aprobación) y deja una Release **en borrador**. Ver abajo.
+
+## Publicar una versión firmada
+
+Decisión y alternativas: [ADR-0004](docs/adr/0004-apk-release-firmado-en-actions.md).
+
+### Preparación (una vez, la hace el dueño del repo)
+Nada de esto se pega en un chat, una issue ni un PR. La clave nunca entra al repo (`.gitignore` excluye `*.p12`, `*.jks`, `*.keystore`).
+
+1. **Exporta antes una copia de tus datos** del APK instalado (*Historial → Copia de seguridad → Exportar copia*). El APK firmado lleva otra firma que el *debug*: hay que **desinstalar el APK debug** antes de instalarlo, y eso borra el histórico del APK. Después, *Importar copia*.
+2. **Crea la clave**, fuera del repo, con `keytool` (el de cualquier JDK/JRE). Alias exactamente `calculadora-puntos` (va escrito en el workflow); formato PKCS12; contraseña escrita por ti cuando la pida, no en la orden:
+   ```powershell
+   keytool -genkeypair -v -storetype PKCS12 -keystore <ruta-fuera-del-repo>\calculadora-puntos-release.p12 `
+     -alias calculadora-puntos -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Calculadora de Puntos"
+   ```
+   El `-dname` acaba dentro de cada APK público: sin tu nombre ni tu correo. Si pide una contraseña de clave distinta, Intro (en PKCS12 es la del almacén).
+3. **Guarda la clave y la contraseña** en un gestor de contraseñas y en una copia fuera del equipo. Si se pierden, ninguna versión futura podrá actualizar la instalada.
+4. **Crea el Environment `firma-apk`**: tú como revisor obligatorio y una sola regla de despliegue, de tipo *tag*, `v*`.
+   ```powershell
+   $R  = '<dueño>/<repo>'
+   $yo = gh api user --jq .id
+   "{`"reviewers`":[{`"type`":`"User`",`"id`":$yo}],`"prevent_self_review`":false,`"deployment_branch_policy`":{`"protected_branches`":false,`"custom_branch_policies`":true}}" |
+     gh api -X PUT "repos/$R/environments/firma-apk" --input -
+   gh api -X POST "repos/$R/environments/firma-apk/deployment-branch-policies" -f name='v*' -f type=tag
+   ```
+   Por la web: *Settings → Environments → New environment* → *Required reviewers* → *Deployment branches and tags: Selected* → regla de tipo **Tag**, `v*`.
+5. **Sube los dos secretos al Environment** (no al repo), sin `--body`, para que no queden en el historial:
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("<ruta-de-la-clave>")) | gh secret set ANDROID_KEYSTORE_BASE64 --env firma-apk --repo $R
+   gh secret set ANDROID_KEYSTORE_PASSWORD --env firma-apk --repo $R   # pide el valor
+   gh secret list --env firma-apk --repo $R    # deben salir los 2 nombres
+   gh secret list --repo $R                    # secretos de repo: vacío
+   ```
+   PowerShell 5.1 añade un salto de línea al base64; el workflow lo quita.
+
+### Cada versión
+1. Comprueba que el commit que vas a etiquetar está en `main` y empuja solo ese tag:
+   ```powershell
+   git fetch origin
+   git merge-base --is-ancestor HEAD origin/main && echo "en main"
+   git tag v1.1.0
+   git push origin v1.1.0
+   ```
+2. En *Actions*, `firmar` queda esperando. **Antes de *Review deployments → firma-apk → Approve*, comprueba que el commit del tag está en `main`**: la política del Environment admite cualquier tag `v*`, también sobre un commit sin revisar, y la única barrera es tu aprobación. Con el tag ya empujado: `git merge-base --is-ancestor <tag> origin/main` (sin salida y código 0 = está en `main`).
+3. Cuando termine sale una Release **en borrador** con `calculadora-puntos.apk`. Revisa el APK, instálalo y publícala tú (*Edit → Publish release*). Si era una prueba: `gh release delete <tag> --cleanup-tag --repo $R`.
+
+Sin los secretos en el Environment, `firmar` falla con un error explícito y no se crea Release.
+
+### Qué produce cada evento
+| Evento | Resultado |
+|---|---|
+| push a `main`, `workflow_dispatch`, ramas | APK *debug* como artefacto `calculadora-puntos-debug-apk`; `firmar` y `release` se omiten y no se tocan secretos |
+| tag `v*` | `apk` (sin firmar) → `firmar` (espera aprobación) → `release` (borrador) |
+
+### No verificado
+La ruta firmada no se ha ejecutado nunca: falta el primer tag con la clave y la aprobación. Sigue sin comprobar, entre otras cosas, que el JDK del runner sirva para `apksigner` sin `setup-java`, la política del Environment y que el APK firmado se instale en un móvil. Sí se ejecutó `workflow_dispatch` en la rama de la tarea: compila el debug con `npm ci` y omite `firmar` y `release`.
 
 ## Puesta en marcha en GitHub (una vez)
 
@@ -187,6 +244,6 @@ cambio en rama ──► Pull Request ──► CI: tests ✔ ──► merge a 
 
 ## Notas
 
-- El APK que se genera es de tipo *debug*, válido para instalarlo en tu móvil. Para subirla a Google Play haría falta firmarla con una clave propia (`assembleRelease` + keystore en los *secrets* del repo).
+- El APK de `main` es de tipo *debug*; el de un tag `v*` va firmado con la clave propia (ver «Publicar una versión firmada»). Para subirlo a Google Play haría falta además un AAB y su alta; no está hecho.
 - Los datos se guardan en el propio móvil (localStorage), 92 días; ver «Historial y Productos». «Hoy» pasa a un día nuevo a medianoche, hora local.
 - La lectura de etiquetas puede fallar con poca luz o con la foto torcida: revisa siempre los números antes de añadir.
