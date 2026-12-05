@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 
 let n = 0;
 const ventanaOriginal = globalThis.window;
+const documentoOriginal = globalThis.document;
 afterEach(() => {
   if (ventanaOriginal === undefined) delete globalThis.window; else globalThis.window = ventanaOriginal;
+  if (documentoOriginal === undefined) delete globalThis.document; else globalThis.document = documentoOriginal;
 });
 
 /** Instancia fresca de scanner.js (cada query string es un módulo distinto) con un window.Tesseract falso. */
@@ -73,6 +75,30 @@ test('createWorker colgado que avisa por errorHandler → false, sin colgarse', 
   const { m, r } = await conFalso({ createWorker: opts => { opts.errorHandler('x'); return new Promise(() => {}); } });
   assert.equal(await m.precargar(['spa']), false);
   assert.equal(r.create.length, 1);
+});
+
+test('cargarScript pide tesseract con integrity y crossorigin', async () => {
+  const { m } = await conFalso();
+  const tesseract = window.Tesseract;
+  globalThis.window = {};
+  const anadidos = [];
+  globalThis.document = {
+    createElement: tipo => ({ tipo }),
+    head: {
+      append(s) {
+        anadidos.push({ ...s }); // copia: integrity y crossOrigin tienen que estar ANTES de append
+        window.Tesseract = tesseract;
+        s.onload();
+      },
+    },
+  };
+  assert.equal(await m.precargar(['spa']), true);
+  assert.equal(anadidos.length, 1);
+  const [s] = anadidos;
+  assert.equal(s.tipo, 'script');
+  assert.equal(s.src, 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  assert.equal(s.integrity, 'sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F');
+  assert.equal(s.crossOrigin, 'anonymous');
 });
 
 test('lista blanca: los idiomas se filtran antes de llegar a Tesseract', async () => {
