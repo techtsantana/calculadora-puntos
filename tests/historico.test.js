@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { puntos } from '../src/js/calc.js';
+import { puntos, META_MAX } from '../src/js/calc.js';
 import {
-  CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO, DIAS_HISTORICO,
+  CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO, CLAVE_PREVIA, DIAS_HISTORICO, RECIENTES_MAX,
   sumarDias, crearItem, cargarHistorico, serializar, podar, fusionarV1,
   itemsDe, anadirItem, quitarItem, vaciarDia, ponerMeta, totalesDia,
-  resumen, mesesNavegables, mesCalendario, serieMes, productos,
+  resumen, mesesNavegables, mesCalendario, serieMes, productos, recientes, formularioDe,
 } from '../src/js/historico.js';
 
 // Datos sintéticos: nombres genéricos, fechas fijas.
@@ -27,7 +27,9 @@ test('constantes', () => {
   assert.equal(CLAVE_V1, 'puntos-v1');
   assert.equal(CLAVE_V1_RESPALDO, 'puntos-v1-respaldo');
   assert.equal(CLAVE_DANADO, 'puntos-v2-danado');
+  assert.equal(CLAVE_PREVIA, 'puntos-v2-antes-de-importar');
   assert.equal(DIAS_HISTORICO, 92);
+  assert.equal(RECIENTES_MAX, 5);
 });
 
 test('sumarDias: cruces de mes y año, bisiesto y cambios de hora', () => {
@@ -166,6 +168,31 @@ test('saneado: lista blanca', () => {
   const r2 = cargarHistorico('{"v":2,"meta":20,"dias":{"__proto__":{"meta":1,"items":[]}}}', null, HOY);
   assert.deepEqual(Object.keys(r2.st.dias), []);
   assert.equal({}.items, undefined);
+});
+
+test('metaValida: tope META_MAX', () => {
+  assert.equal(META_MAX, 999);
+  // meta general enorme (S9) → la de por defecto
+  const r = cargarHistorico(JSON.stringify({ v: 2, meta: Number.MAX_VALUE, dias: {} }), null, HOY);
+  assert.equal(r.st.meta, 33);
+  // día con meta 1000 → la meta general
+  const ok = nuevo('Producto A');
+  const r2 = cargarHistorico(JSON.stringify({ v: 2, meta: 30, dias: { [HOY]: { meta: 1000, items: [ok] }, '2026-11-14': { meta: 999, items: [ok] } } }), null, HOY);
+  assert.equal(r2.st.meta, 30);
+  assert.equal(r2.st.dias[HOY].meta, 30);
+  assert.equal(r2.st.dias['2026-11-14'].meta, 999);
+  // v1 con meta enorme
+  const r3 = cargarHistorico(null, JSON.stringify({ dia: HOY, items: [legacy('A', 1)], meta: 1e308 }), HOY);
+  assert.equal(r3.st.meta, 33);
+  // ponerMeta: 1000 no cambia nada, 999 sí
+  const st = anadirItem(st0({}, 30), HOY, ok);
+  const s1000 = ponerMeta(st, 1000, HOY);
+  assert.equal(s1000.meta, 30);
+  assert.equal(s1000.dias[HOY].meta, 30);
+  assert.equal(ponerMeta(st, Number.MAX_VALUE, HOY).meta, 30);
+  const s999 = ponerMeta(st, 999, HOY);
+  assert.equal(s999.meta, 999);
+  assert.equal(s999.dias[HOY].meta, 999);
 });
 
 test('saneado: los items de v1 pasan por la misma lista blanca', () => {
@@ -464,4 +491,38 @@ test('productos: se poda con los días', () => {
   assert.equal(productos(st).length, 2);
   const p = productos(podar(st, HOY));
   assert.deepEqual(p.map(x => x.n), ['Producto límite']);
+});
+
+/* ---- Recientes ---- */
+
+test('recientes: los 5 últimos productos distintos por último uso', () => {
+  let st = st0();
+  // 7 productos distintos, uno al día; el Producto 3 se repite el último día (pasa a ser el más reciente)
+  for (let i = 1; i <= 7; i++) st = anadirItem(st, `2026-11-0${i}`, tomado('Producto ' + i, { ...V1, kcal: 100 + i }, '09:00', 10 * i));
+  st = anadirItem(st, '2026-11-08', tomado('producto 3', { ...V1, kcal: 103 }, '08:00', 75));
+  st = anadirItem(st, '2026-11-09', migrado(4));   // migrado de v1: sin base, no entra
+  const r = recientes(st);
+  assert.equal(r.length, 5);
+  assert.deepEqual(r.map(p => p.n), ['producto 3', 'Producto 7', 'Producto 6', 'Producto 5', 'Producto 4']);
+  assert.equal(r[0].ultimaCantidad, 75);
+  assert.equal(r.some(p => p.n === 'Producto viejo'), false);
+  assert.deepEqual(plano(r), plano(productos(st).slice(0, 5)));
+  assert.equal(recientes(st, 2).length, 2);
+  assert.deepEqual(recientes(st0()), []);
+  assert.deepEqual(recientes(st0({ [HOY]: { meta: 33, items: [migrado(3)] } })), []);
+});
+
+test('formularioDe: textos con coma, modo y última cantidad, ida y vuelta', () => {
+  let st = st0();
+  const vRac = { kcal: 97.5, sat: 3.6, azu: 2.5, pro: 6 };
+  st = anadirItem(st, '2026-11-04', tomado('Producto B', vRac, '07:00', 1.5, 'rac'));
+  st = anadirItem(st, '2026-11-05', tomado('Producto A', V1, '09:00', 125));
+  const [a, b] = recientes(st);
+  const fa = formularioDe(a), fb = formularioDe(b);
+  assert.deepEqual(fa, { nombre: 'Producto A', modo: '100', kcal: '250', sat: '2', azu: '10', pro: '5', peso: '125' });
+  assert.deepEqual(fb, { nombre: 'Producto B', modo: 'rac', kcal: '97,5', sat: '3,6', azu: '2,5', pro: '6', peso: '1,5' });
+  for (const [p, f] of [[a, fa], [b, fb]]) {
+    const deTextos = puntos({ kcal: f.kcal, sat: f.sat, azu: f.azu, pro: f.pro }, { modo: f.modo, cantidad: f.peso });
+    casi(deTextos, puntos(p.v, { modo: p.modo, cantidad: p.ultimaCantidad }));
+  }
 });

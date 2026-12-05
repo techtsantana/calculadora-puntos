@@ -52,6 +52,13 @@ li.empty{display:block;color:var(--mute);text-align:center;padding:14px 0;border
 .goal{display:none;gap:8px;align-items:center;margin-top:8px}.goal.on{display:flex}
 .goal label{margin:0}
 .goal input{max-width:110px}
+/* Recientes: una fila por producto; al tocarla se rellena el formulario */
+.recientes{margin-bottom:14px}
+.recs{margin:0}
+.recs li{padding:0}
+.recs .rec{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;height:auto;min-height:44px;padding:8px 4px;border-radius:8px;color:var(--ink);font:15px var(--font);text-align:left}
+.recs .rec span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recs .rec small{flex:none;font-size:13px;color:var(--mute)}
 /* Secciones: Hoy, Historial, Productos */
 .vistas{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:var(--soft);border-radius:10px;padding:4px}
 .vistas a{display:flex;align-items:center;justify-content:center;min-height:44px;padding:4px;border-radius:8px;color:var(--mute);font:500 15px var(--font);text-decoration:none}
@@ -97,6 +104,13 @@ li.empty{display:block;color:var(--mute);text-align:center;padding:14px 0;border
 /* Productos */
 .prods li{align-items:flex-start}
 .prods small{display:block;font-size:12px;color:var(--mute)}
+/* Copia de seguridad */
+#copiaCard .nota{margin:0 0 12px}
+.row.copia{grid-template-columns:1fr 1fr}
+.impconf{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.impconf p{margin:0 0 10px;font-size:14px}
+#deshacerImp{margin-top:8px}
+#copiaHint{margin:8px 0 0}
 footer{font-size:13px;color:var(--mute);text-align:center;padding:0 8px}
 #scanning{display:none;position:fixed;inset:0;background:#0b1620cc;color:#fff;place-items:center;z-index:9;font-size:17px;text-align:center;padding:24px}
 #scanning.on{display:grid}

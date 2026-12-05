@@ -2,13 +2,15 @@
 // Lógica pura, sin DOM ni localStorage, para poder testearla. Todo lo leído del almacenamiento
 // se trata como no fiable: pasa por una lista blanca y lo inválido se descarta, no se corrige.
 
-import { puntos, parseNum, totalDia, hoyLocal, META_POR_DEFECTO } from './calc.js';
+import { puntos, parseNum, totalDia, hoyLocal, META_POR_DEFECTO, META_MAX } from './calc.js';
 
 export const CLAVE_HISTORICO = 'puntos-v2';
 export const CLAVE_V1 = 'puntos-v1';
 export const CLAVE_V1_RESPALDO = 'puntos-v1-respaldo';
 export const CLAVE_DANADO = 'puntos-v2-danado';
 export const DIAS_HISTORICO = 92;
+export const CLAVE_PREVIA = 'puntos-v2-antes-de-importar';   // histórico de antes de la última importación
+export const RECIENTES_MAX = 5;
 
 /** @typedef {'100'|'rac'} Modo */
 /** @typedef {{kcal:number, sat:number, azu:number, pro:number}} Valores  números ≥ 0 (parseNum) */
@@ -29,7 +31,7 @@ export const DIAS_HISTORICO = 92;
 /**
  * @typedef {Object} Historico
  * @property {2} v
- * @property {number} meta                 objetivo actual (>0, entero)
+ * @property {number} meta                 objetivo actual (entero entre 1 y META_MAX)
  * @property {Object<string, Dia>} dias    claves 'AAAA-MM-DD'; solo días con items. Objeto sin prototipo
  * @property {string} [espejoV1]           último string escrito en CLAVE_V1 (solo en el JSON guardado)
  */
@@ -39,7 +41,7 @@ const NUTRIENTES = ['kcal', 'sat', 'azu', 'pro'];
 const round2 = x => Math.round(x * 100) / 100;
 const esObjeto = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const numero0 = x => typeof x === 'number' && Number.isFinite(x) && x >= 0;
-const metaValida = m => (Number.isInteger(m) && m > 0 ? m : null);
+const metaValida = m => (Number.isInteger(m) && m > 0 && m <= META_MAX ? m : null);
 
 /** 'AAAA-MM-DD' que existe en el calendario (ida y vuelta con Date: '2026-02-30' o '2026-13-99' no pasan). */
 function diaValido(s) {
@@ -205,6 +207,16 @@ export function cargarHistorico(rawV2, rawV1, hoy) {
   return { st: podar(st, hoy), danado, respaldoV1 };
 }
 
+/**
+ * Objeto ya parseado de una copia de seguridad → Historico saneado con la misma lista blanca que
+ * cargarHistorico (sanearV2) y podado a 92 días. null si no es un objeto con v === 2.
+ * Ignora espejoV1 y cualquier clave que no sea meta/dias. No lanza.
+ */
+export function sanearCopia(o, hoy) {
+  if (!esObjeto(o) || o.v !== 2) return null;
+  return podar(sanearV2(o).st, hoy);
+}
+
 /** Para guardar: { v2, v1 }. v1 = espejo de hoy en formato v1 exacto; v2 lleva espejoV1 = v1. */
 export function serializar(st, hoy) {
   const items = itemsDe(st, hoy).map(({ n, p, d, h }) => ({ n, p, d, h }));
@@ -337,7 +349,7 @@ export function serieMes(st, anio, mes, hoy) {
  * de referencia. Ordenados por último uso (día+hora) descendente. Se derivan de los días: la poda vale igual.
  * @typedef {{clave:string, n:string, modo:Modo, v:Valores, puntosRef:number, veces:number,
  *            ultimoDia:string, ultimaHora:string, ultimaCantidad:number}} Producto
- * (ultimaCantidad + v + modo dejan preparado el dato para «Recientes» de #4.)
+ * ultimaCantidad + v + modo son lo que usa «Recientes» (recientes/formularioDe) para recargar el formulario.
  */
 export function productos(st) {
   const grupos = new Map(); // Map, no {}: la clave lleva texto del usuario
@@ -360,6 +372,25 @@ export function productos(st) {
   }
   const cuando = p => p.ultimoDia + ' ' + p.ultimaHora;
   return [...grupos.values()].sort((a, b) => (cuando(a) < cuando(b) ? 1 : cuando(a) > cuando(b) ? -1 : 0));
+}
+
+/** Últimos n productos distintos con base, por último uso descendente: productos(st).slice(0, n). */
+export function recientes(st, n = RECIENTES_MAX) {
+  return productos(st).slice(0, n);
+}
+
+const texto = x => String(x).replace('.', ',');
+
+/**
+ * Textos para rellenar el formulario con un Producto: coma decimal (como put() en app.js), su modo y
+ * su última cantidad. { nombre, modo, kcal, sat, azu, pro, peso }.
+ */
+export function formularioDe(p) {
+  return {
+    nombre: p.n, modo: p.modo,
+    kcal: texto(p.v.kcal), sat: texto(p.v.sat), azu: texto(p.v.azu), pro: texto(p.v.pro),
+    peso: texto(p.ultimaCantidad),
+  };
 }
 
 /** Totales de una lista. completo=false si algún item no tiene nutrientes (migrado de v1). */

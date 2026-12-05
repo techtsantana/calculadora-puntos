@@ -45,6 +45,8 @@
   </details>
   <p class="hint" id="hint" role="status"></p>
 
+  <div id="recientes" class="recientes" hidden><h2 id="recTit" class="sub">Recientes</h2><ul id="recList" class="recs" aria-labelledby="recTit"></ul></div>
+
   <div class="f">
     <label for="nombre">Nombre del producto <span>(opcional, para tu lista)</span></label>
     <input type="text" id="nombre" placeholder="Ej. Yogur griego, Galletas, Queso…" autocomplete="off">
@@ -73,7 +75,7 @@
 
 <section class="card" id="dia">
   <div class="top"><span>Consumo acumulado hoy</span><span><span id="tot">0</span> / <span id="meta">33</span> pts <button id="editGoal" type="button">cambiar</button></span></div>
-  <div class="goal" id="goalBox"><label for="goalIn">Objetivo diario</label><input type="text" id="goalIn" inputmode="numeric"><button class="btn" id="goalOk" type="button">OK</button></div>
+  <div class="goal" id="goalBox"><label for="goalIn">Objetivo diario</label><input type="text" id="goalIn" inputmode="numeric" maxlength="3"><button class="btn" id="goalOk" type="button">OK</button></div>
   <div class="bar" id="bar"><i></i></div>
   <ul id="list"></ul>
   <button class="btn full" id="reset" type="button">Reiniciar día (0 pts)</button>
@@ -96,6 +98,24 @@
     <div id="graf" class="graf"><div id="tip" class="tip" role="status" hidden></div></div>
     <p id="grafNota" class="nota">— — objetivo diario · barras rojas con ↑ en el calendario: por encima del objetivo</p>
     <dl id="resumen" class="resumen"></dl>
+  </div>
+  <div class="card" id="copiaCard">
+    <h2 class="sub">Copia de seguridad</h2>
+    <p class="nota">Guarda tu histórico (últimos 3 meses) en un fichero para recuperarlo en otro móvil o pasarlo entre la web y la app. El fichero contiene tu histórico de alimentos: guárdalo en un sitio privado.</p>
+    <div class="row copia">
+      <button class="btn" id="expBtn" type="button">Exportar copia</button>
+      <button class="btn" id="impBtn" type="button">Importar copia</button>
+    </div>
+    <input type="file" id="impFile" hidden>
+    <div id="impConf" class="impconf" hidden>
+      <p id="impTxt"></p>
+      <div class="row">
+        <button class="btn main" id="impOk" type="button">Sustituir mi histórico</button>
+        <button class="btn" id="impNo" type="button">Cancelar</button>
+      </div>
+    </div>
+    <button class="link" id="deshacerImp" type="button" hidden>Deshacer la última importación</button>
+    <p class="hint" id="copiaHint" role="status"></p>
   </div>
 </section>
 

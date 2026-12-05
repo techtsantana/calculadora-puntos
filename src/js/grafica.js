@@ -4,9 +4,16 @@
 
 const r2 = n => Math.round(n * 100) / 100;
 
-/** Paso "bonito" (1, 2, 5 × 10^k, mínimo 1) y yMax = múltiplo del paso >= maximo × 1,1; 3–5 marcas. */
+/** Tope del eje Y: un máximo mayor (o Infinity) se trata como este. Así el bucle de escala siempre termina. */
+export const ESCALA_MAX = 1e6;
+
+/**
+ * Paso "bonito" (1, 2, 5 × 10^k, mínimo 1) y yMax = múltiplo del paso >= maximo × 1,1; 3–5 marcas.
+ * maximo se acota a [0, ESCALA_MAX]: NaN, negativos y -Infinity → 0; Infinity o mayores → ESCALA_MAX.
+ */
 export function escala(maximo) {
-  const objetivo = Math.max(0, Number.isFinite(maximo) ? maximo : 0) * 1.1;
+  const m = maximo > 0 ? Math.min(maximo, ESCALA_MAX) : 0;
+  const objetivo = m * 1.1;
   let paso = 1;
   for (let k = 1; ; k *= 10) {
     const p = [1, 2, 5].map(x => x * k).find(x => Math.ceil(objetivo / x) <= 4);
@@ -48,7 +55,7 @@ export function geometria(serie, { ancho, alto = 180 }) {
 
   const barras = serie.map((s, i) => {
     const x = x0 + i * ranura + 1;
-    const h = s.puntos ? (s.puntos / yMax) * plotH : 0;
+    const h = s.puntos ? Math.min(plotH, (s.puntos / yMax) * plotH) : 0;   // acotada: puntos > yMax no salen del área
     return {
       dia: s.dia, num: s.num, puntos: s.puntos, meta: s.meta,
       encima: s.puntos !== null && s.puntos > s.meta,

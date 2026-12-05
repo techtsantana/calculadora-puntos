@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { escala, rutaBarra, geometria } from '../src/js/grafica.js';
+import { escala, rutaBarra, geometria, ESCALA_MAX } from '../src/js/grafica.js';
 
 const casi = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${a} ≈ ${b}`);
 
@@ -120,4 +120,34 @@ test('geometria: mes sin registros', () => {
   const g = geometria(vacia, { ancho: 330 });
   assert.ok(g.barras.every(b => b.d === '' && !b.encima));
   assert.ok(g.yMax >= 33 * 1.1);
+});
+
+/* ---- S9: valores enormes o infinitos (el bucle de escala no terminaba con Number.MAX_VALUE) ---- */
+
+test('escala: valores enormes o infinitos terminan con números finitos', () => {
+  const tope = escala(ESCALA_MAX);
+  for (const m of [Number.MAX_VALUE, Infinity, 1.6e308]) {
+    const e = escala(m);
+    assert.deepEqual(e, tope, String(m));
+    assert.ok(Number.isFinite(e.yMax), `${m}: ${e.yMax}`);
+    assert.ok(e.marcas.every(Number.isFinite), `${m}: ${e.marcas}`);
+  }
+  // -Infinity se trata como 0
+  assert.deepEqual(escala(-Infinity), escala(0));
+});
+
+test('geometria: puntos enormes no salen del área ni generan NaN/Infinity', () => {
+  const enorme = serie31.map((s, i) => ({ ...s, puntos: i === 2 ? Number.MAX_VALUE : i === 5 ? Infinity : s.puntos, meta: 33 }));
+  const g = geometria(enorme, { ancho: 330 });
+  assert.ok(Number.isFinite(g.yMax));
+  for (const b of g.barras) {
+    assert.ok(!/NaN|Infinity/.test(b.d), b.d);
+    if (!b.d) continue;
+    const n = numeros(b.d);
+    assert.ok(n.every(Number.isFinite), b.d);
+    const yArriba = n[9];
+    assert.ok(yArriba >= 8 - 1e-6 && g.yBase - yArriba <= g.plotH + 1e-6, `altura fuera del área: ${b.d}`);
+  }
+  assert.ok(!/NaN|Infinity/.test(g.objetivo), g.objetivo);
+  assert.ok(g.marcas.every(m => Number.isFinite(m.y) && Number.isFinite(m.valor)));
 });

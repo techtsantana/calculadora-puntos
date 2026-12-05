@@ -1,10 +1,13 @@
-import { puntos, parseNum, tieneValores, totalDia, hoyLocal } from './calc.js';
+import { puntos, parseNum, tieneValores, totalDia, hoyLocal, META_MAX } from './calc.js';
 import { IDIOMA_BASE, CLAVE_IDIOMAS, IDIOMAS_OCR, normalizarIdiomas, nombreIdioma } from './idiomas.js';
 import {
-  CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO,
+  CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO, CLAVE_PREVIA,
   cargarHistorico, serializar, podar, crearItem, itemsDe, anadirItem, quitarItem, vaciarDia, ponerMeta,
+  recientes, formularioDe,
 } from './historico.js';
 import { montarVistas } from './vista-historial.js';
+import { reemplazarHistorico, restaurarPrevia } from './copia.js';
+import { montarCopia } from './vista-copia.js';
 
 const $ = id => document.getElementById(id);
 const fmt = (n, d = 2) => n.toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -76,6 +79,7 @@ function pintarDia() {
   $('reset').textContent = 'Reiniciar día (' + Math.round(tot) + ' pts)';
   $('bar').querySelector('i').style.width = Math.min(100, tot / meta * 100) + '%';
   $('bar').classList.toggle('over', tot > meta);
+  pintarRecientes();
   const L = $('list');
   L.textContent = '';
   if (!items.length) {
@@ -92,6 +96,36 @@ function pintarDia() {
     x.onclick = () => { st = quitarItem(st, hoy, i); guardar(); pintarDia(); };
     li.append(d, s, x); L.append(li);
   });
+}
+
+/** «Recientes»: los últimos productos distintos; al tocar uno se rellena el formulario (no se añade nada). */
+function pintarRecientes() {
+  const lista = recientes(st);
+  const ul = $('recList');
+  ul.textContent = '';
+  $('recientes').hidden = !lista.length;
+  for (const p of lista) {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'rec';
+    b.setAttribute('aria-label', 'Cargar ' + p.n + ' en el formulario');
+    const nombre = document.createElement('span'); nombre.textContent = p.n;
+    const pts = document.createElement('small');
+    pts.textContent = Math.round(p.puntosRef) + (p.modo === '100' ? ' pts por 100 g' : ' pts por ración');
+    b.append(nombre, pts);
+    b.onclick = () => cargarProducto(p);
+    li.append(b); ul.append(li);
+  }
+}
+
+function cargarProducto(p) {
+  const f = formularioDe(p);
+  $('nombre').value = f.nombre;
+  $('kcal').value = f.kcal; $('sat').value = f.sat; $('azu').value = f.azu; $('pro').value = f.pro;
+  $('peso').value = f.peso;
+  ponerModo(f.modo, { resetCantidad: false });
+  aviso('Cargado «' + p.n + '». Ajusta la cantidad y pulsa Añadir.', 'ok');
+  $('peso').focus(); $('peso').select();
 }
 
 function limpiar() {
@@ -130,7 +164,8 @@ $('reset').onclick = () => {
 $('editGoal').onclick = () => { $('goalBox').classList.toggle('on'); $('goalIn').value = st.meta; $('goalIn').focus(); };
 $('goalOk').onclick = () => {
   const v = Math.round(parseNum($('goalIn').value));
-  if (v > 0) { st = ponerMeta(st, v, hoyLocal()); guardar(); pintarDia(); }
+  if (v >= 1 && v <= META_MAX) { st = ponerMeta(st, v, hoyLocal()); guardar(); pintarDia(); }
+  else if ($('goalIn').value.trim()) { aviso('El objetivo tiene que estar entre 1 y ' + META_MAX + '.', 'err'); return; }
   $('goalBox').classList.remove('on');
 };
 
@@ -204,6 +239,27 @@ $('gal').onchange = alFoto;
 /* ---- Secciones (Hoy / Historial / Productos) por el hash de la URL ---- */
 const vistas = montarVistas({ estado: () => st, hoy: hoyLocal });
 
+/* ---- Copia de seguridad (tarjeta al final de Historial) ---- */
+// Reemplazar y deshacer escriben en localStorage con copia previa (copia.js); solo si va bien cambia st.
+function trasCambioDeHistorico() { pintarDia(); vistas.refrescar({ volverAHoy: false }); }
+const copia = montarCopia({
+  estado: () => st,
+  hoy: hoyLocal,
+  reemplazar: nuevo => {
+    let r;
+    try { r = reemplazarHistorico(localStorage, st, nuevo, hoyLocal()); } catch { return { ok: false, error: 'previa' }; }
+    if (r.ok) { st = nuevo; trasCambioDeHistorico(); }
+    return r;
+  },
+  deshacer: () => {
+    let r;
+    try { r = restaurarPrevia(localStorage, st, hoyLocal()); } catch { return { ok: false, error: 'sin-previa' }; }
+    if (r.ok) { st = r.st; trasCambioDeHistorico(); }
+    return r;
+  },
+  hayPrevia: () => leerCrudo(CLAVE_PREVIA) !== null,
+});
+
 // El hash solo se compara con la lista cerrada de secciones: nunca se usa como selector ni como HTML.
 function vistaDeHash(h) { return h === '#historial' ? 'hist' : h === '#productos' ? 'prod' : 'hoy'; }
 
@@ -216,6 +272,7 @@ function mostrarVista() {
     if (vista === v) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
   }
   if (v !== 'hoy') vistas.refrescar();
+  if (v === 'hist') copia.refrescar();
   return v;
 }
 window.addEventListener('hashchange', () => { mostrarVista(); window.scrollTo(0, 0); });
