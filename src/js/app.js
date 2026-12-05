@@ -3,6 +3,7 @@ import { IDIOMA_BASE, CLAVE_IDIOMAS, IDIOMAS_OCR, normalizarIdiomas, nombreIdiom
 import {
   CLAVE_HISTORICO, CLAVE_V1, CLAVE_V1_RESPALDO, CLAVE_DANADO,
   cargarHistorico, serializar, podar, crearItem, itemsDe, anadirItem, quitarItem, vaciarDia, ponerMeta,
+  recientes, formularioDe,
 } from './historico.js';
 import { montarVistas } from './vista-historial.js';
 
@@ -76,6 +77,7 @@ function pintarDia() {
   $('reset').textContent = 'Reiniciar día (' + Math.round(tot) + ' pts)';
   $('bar').querySelector('i').style.width = Math.min(100, tot / meta * 100) + '%';
   $('bar').classList.toggle('over', tot > meta);
+  pintarRecientes();
   const L = $('list');
   L.textContent = '';
   if (!items.length) {
@@ -92,6 +94,36 @@ function pintarDia() {
     x.onclick = () => { st = quitarItem(st, hoy, i); guardar(); pintarDia(); };
     li.append(d, s, x); L.append(li);
   });
+}
+
+/** «Recientes»: los últimos productos distintos; al tocar uno se rellena el formulario (no se añade nada). */
+function pintarRecientes() {
+  const lista = recientes(st);
+  const ul = $('recList');
+  ul.textContent = '';
+  $('recientes').hidden = !lista.length;
+  for (const p of lista) {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'rec';
+    b.setAttribute('aria-label', 'Cargar ' + p.n + ' en el formulario');
+    const nombre = document.createElement('span'); nombre.textContent = p.n;
+    const pts = document.createElement('small');
+    pts.textContent = Math.round(p.puntosRef) + (p.modo === '100' ? ' pts por 100 g' : ' pts por ración');
+    b.append(nombre, pts);
+    b.onclick = () => cargarProducto(p);
+    li.append(b); ul.append(li);
+  }
+}
+
+function cargarProducto(p) {
+  const f = formularioDe(p);
+  $('nombre').value = f.nombre;
+  $('kcal').value = f.kcal; $('sat').value = f.sat; $('azu').value = f.azu; $('pro').value = f.pro;
+  $('peso').value = f.peso;
+  ponerModo(f.modo, { resetCantidad: false });
+  aviso('Cargado «' + p.n + '». Ajusta la cantidad y pulsa Añadir.', 'ok');
+  $('peso').focus(); $('peso').select();
 }
 
 function limpiar() {
